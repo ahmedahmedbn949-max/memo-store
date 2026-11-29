@@ -1,0 +1,261 @@
+export type OrderStatus =
+  | 'awaiting_payment'
+  | 'payment_submitted'
+  | 'payment_verified'
+  | 'delivered'
+  | 'cancelled';
+
+export type PaymentMethod =
+  | 'vodafone_cash'
+  | 'instapay'
+  | 'e_wallet'
+  | 'manual_transfer';
+
+export const SCHEMA_LIMITS = {
+  ID_MAX: 128,
+  SLUG_MAX: 140,
+  NAME_MAX: 140,
+  SHORT_DESC_MAX: 300,
+  FULL_DESC_MAX: 4000,
+  IMAGE_URL_MAX: 300000,
+  PHONE_MAX: 20,
+  EMAIL_MAX: 160,
+  COUPON_MAX: 32,
+  PAYMENT_REF_MAX: 120,
+  ADMIN_NOTE_MAX: 500,
+  REVIEW_COMMENT_MAX: 800,
+  ORDER_ITEMS_MAX: 10,
+  FEATURES_MAX: 12,
+  GATEWAY_NAME_MAX: 80,
+  GATEWAY_ACCOUNT_MAX: 120,
+  GATEWAY_INSTRUCTIONS_MAX: 400,
+} as const;
+
+export const ID_REGEX = /^[a-zA-Z0-9_-]+$/;
+export const SLUG_REGEX = /^[a-z0-9-]+$/;
+export const COUPON_REGEX = /^[A-Z0-9_-]+$/;
+export const EGYPT_PHONE_REGEX = /^(\+?20)?0?1[0125][0-9]{8}$/;
+
+export interface Category {
+  id: string;
+  nameAr: string;
+  nameEn: string;
+  slug: string;
+  descriptionAr: string;
+  imageUrl: string;
+  sortOrder: number;
+  isActive: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface Product {
+  id: string;
+  nameAr: string;
+  nameEn: string;
+  slug: string;
+  shortDescAr: string;
+  fullDescAr: string;
+  categoryId: string;
+  durationLabel: string;
+  originalPrice: number;
+  discountedPrice: number;
+  stockCount: number;
+  inStock: boolean;
+  isFeatured: boolean;
+  isBestSeller: boolean;
+  imageUrl: string;
+  logoKey: string;
+  features: string[];
+  deliveryNoteAr: string;
+  salesCount: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface UserProfile {
+  uid: string;
+  displayName: string;
+  email: string;
+  phone: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface WishlistItem {
+  productId: string;
+  userId: string;
+  addedAt?: unknown;
+}
+
+export interface UserNotification {
+  id: string;
+  userId: string;
+  orderId: string;
+  orderNumber: string;
+  titleAr: string;
+  messageAr: string;
+  isRead: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface Coupon {
+  code: string;
+  discountType: 'percent' | 'fixed';
+  discountValue: number;
+  minOrderAmount: number;
+  maxUses: number;
+  usedCount: number;
+  isActive: boolean;
+  expiresAt: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface OrderItem {
+  productId: string;
+  nameAr: string;
+  durationLabel: string;
+  unitPrice: number;
+  quantity: number;
+}
+
+export interface Order {
+  id: string;
+  orderNumber: string;
+  userId: string;
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+  items: OrderItem[];
+  subtotal: number;
+  discountAmount: number;
+  couponCode: string;
+  totalAmount: number;
+  paymentMethod: PaymentMethod;
+  paymentWalletNumber: string;
+  paymentReference: string;
+  status: OrderStatus;
+  adminNote: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface OrderPaymentProof {
+  id: string;
+  orderId: string;
+  userId: string;
+  imageDataUrl: string;
+  referenceText: string;
+  walletNumber: string;
+  createdAt?: unknown;
+}
+
+export interface OrderDelivery {
+  id: string;
+  orderId: string;
+  activationTitleAr: string;
+  accountEmailOrKey: string;
+  accountPasswordOrCode: string;
+  instructionsAr: string;
+  deliveredByUid: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface Review {
+  id: string;
+  productId: string;
+  userId: string;
+  authorName: string;
+  rating: number;
+  commentAr: string;
+  isApproved: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface Banner {
+  id: string;
+  titleAr: string;
+  subtitleAr: string;
+  ctaTextAr: string;
+  targetUrl: string;
+  imageUrl: string;
+  isActive: boolean;
+  sortOrder: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface FaqItem {
+  id: string;
+  questionAr: string;
+  answerAr: string;
+  sortOrder: number;
+  isActive: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface StoreSettings {
+  storeName: string;
+  announcementAr: string;
+  showAnnouncement: boolean;
+  vodafoneCashNumber: string;
+  instaPayHandle: string;
+  otherWalletsInfo: string;
+  whatsappNumber: string;
+  supportEmail: string;
+  facebookUrl: string;
+  instagramUrl: string;
+  tiktokUrl: string;
+  gaMeasurementId: string;
+  metaPixelId: string;
+  updatedAt?: unknown;
+}
+
+export interface ContactMessage {
+  id: string;
+  userId: string;
+  name: string;
+  email: string;
+  phone: string;
+  subject: string;
+  message: string;
+  status: 'new' | 'replied' | 'closed';
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface CartItem {
+  productId: string;
+  quantity: number;
+}
+
+export interface PaymentGateway {
+  id: string;
+  nameAr: string;
+  providerType: PaymentMethod;
+  accountLabelAr: string;
+  accountValue: string;
+  instructionsAr: string;
+  isActive: boolean;
+  sortOrder: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface WhatsAppNumberItem {
+  id: string;
+  labelAr: string;
+  phoneNumber: string;
+  departmentAr: string;
+  isActive: boolean;
+  sortOrder: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+

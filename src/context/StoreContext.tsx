@@ -1,0 +1,595 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+  type User,
+} from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  onSnapshot,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
+import { auth, db, googleProvider, handleFirestoreError, OperationType, ROOT_ADMIN_EMAIL } from '../firebase';
+import { initMarketingTrackers, trackConversionEvent } from '../lib/analytics';
+import type {
+  Banner,
+  CartItem,
+  Category,
+  Coupon,
+  FaqItem,
+  Order,
+  PaymentGateway,
+  Product,
+  Review,
+  StoreSettings,
+  UserNotification,
+  UserProfile,
+  WhatsAppNumberItem,
+} from '../types';
+
+export interface ToastMessage {
+  id: string;
+  type: 'success' | 'error' | 'info';
+  text: string;
+}
+
+const DEFAULT_SETTINGS: StoreSettings = {
+  storeName: 'MemoStore',
+  announcementAr: 'اشتراكات رقمية موثوقة في مصر — دفع سهل عبر فودافون كاش وإنستاباي',
+  showAnnouncement: false,
+  vodafoneCashNumber: '01000000000',
+  instaPayHandle: 'memostore@instapay',
+  otherWalletsInfo: 'اتصالات كاش / أورنج كاش / WE Pay',
+  whatsappNumber: '201000000000',
+  supportEmail: 'support@memostore.eg',
+  facebookUrl: '',
+  instagramUrl: '',
+  tiktokUrl: '',
+  gaMeasurementId: '',
+  metaPixelId: '',
+};
+
+interface StoreContextValue {
+  user: User | null;
+  authReady: boolean;
+  isAdmin: boolean;
+  userProfile: UserProfile | null;
+  categories: Category[];
+  products: Product[];
+  banners: Banner[];
+  faqs: FaqItem[];
+  reviews: Review[];
+  paymentGateways: PaymentGateway[];
+  whatsappNumbers: WhatsAppNumberItem[];
+  orders: Order[];
+  wishlistIds: string[];
+  notifications: UserNotification[];
+  settings: StoreSettings;
+  catalogLoading: boolean;
+  cart: CartItem[];
+  cartOpen: boolean;
+  setCartOpen: (open: boolean) => void;
+  appliedCoupon: Coupon | null;
+  currentPath: string;
+  navigate: (path: string) => void;
+  signInWithGoogle: () => Promise<void>;
+  logout: () => Promise<void>;
+  addToCart: (productId: string, quantity?: number, openDrawer?: boolean) => void;
+  removeFromCart: (productId: string) => void;
+  updateCartQuantity: (productId: string, quantity: number) => void;
+  clearCart: () => void;
+  applyCouponCode: (code: string) => Promise<void>;
+  removeCoupon: () => void;
+  toggleWishlist: (productId: string) => Promise<void>;
+  markNotificationRead: (notificationId: string) => Promise<void>;
+  toasts: ToastMessage[];
+  showToast: (text: string, type?: 'success' | 'error' | 'info') => void;
+  dismissToast: (id: string) => void;
+}
+
+const StoreContext = createContext<StoreContextValue | null>(null);
+
+const CART_STORAGE_KEY = 'memostore_cart_v1';
+
+export function StoreProvider({ children }: { children: React.ReactNode }) {
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
+
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [banners, setBanners] = useState<Banner[]>([]);
+  const [faqs, setFaqs] = useState<FaqItem[]>([]);
+  const [reviews, setReviews] = useState<Review[]>([]);
+  const [paymentGateways, setPaymentGateways] = useState<PaymentGateway[]>([]);
+  const [whatsappNumbers, setWhatsappNumbers] = useState<WhatsAppNumberItem[]>([]);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [wishlistIds, setWishlistIds] = useState<string[]>([]);
+  const [notifications, setNotifications] = useState<UserNotification[]>([]);
+  const [settings, setSettings] = useState<StoreSettings>(DEFAULT_SETTINGS);
+  const [catalogLoading, setCatalogLoading] = useState(true);
+
+  const [cart, setCart] = useState<CartItem[]>(() => {
+    try {
+      const saved = localStorage.getItem(CART_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return [];
+  });
+  const [cartOpen, setCartOpen] = useState(false);
+  const [appliedCoupon, setAppliedCoupon] = useState<Coupon | null>(null);
+
+  const [currentPath, setCurrentPath] = useState(() => {
+    return window.location.pathname + window.location.search;
+  });
+
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const showToast = useCallback(
+    (text: string, type: 'success' | 'error' | 'info' = 'info') => {
+      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      setToasts((prev) => [...prev.slice(-3), { id, type, text }]);
+      setTimeout(() => {
+        dismissToast(id);
+      }, 4200);
+    },
+    [dismissToast]
+  );
+
+  const navigate = useCallback((path: string) => {
+    const normalized = path.startsWith('/') ? path : `/${path}`;
+    if (normalized !== window.location.pathname + window.location.search) {
+      window.history.pushState({}, '', normalized);
+      setCurrentPath(normalized);
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  useEffect(() => {
+    const handlePop = () => {
+      setCurrentPath(window.location.pathname + window.location.search);
+    };
+    window.addEventListener('popstate', handlePop);
+    return () => window.removeEventListener('popstate', handlePop);
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
+    } catch {
+      // ignore storage errors
+    }
+  }, [cart]);
+
+  const isAdmin = useMemo(() => {
+    if (!user || !user.emailVerified || !user.email) return false;
+    return user.email.toLowerCase() === ROOT_ADMIN_EMAIL.toLowerCase();
+  }, [user]);
+
+  // Auth listener & user profile bootstrap
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
+      setUser(firebaseUser);
+      setAuthReady(true);
+
+      if (!firebaseUser) {
+        setUserProfile(null);
+        setWishlistIds([]);
+        setNotifications([]);
+        setOrders([]);
+        return;
+      }
+
+      try {
+        const userRef = doc(db, 'users', firebaseUser.uid);
+        const userSnap = await getDoc(userRef);
+        if (!userSnap.exists() && firebaseUser.emailVerified) {
+          const initialProfile: UserProfile = {
+            uid: firebaseUser.uid,
+            displayName: (firebaseUser.displayName || 'عميل MemoStore').slice(0, 100),
+            email: (firebaseUser.email || '').slice(0, 160),
+            phone: '',
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          };
+          await setDoc(userRef, initialProfile);
+        }
+      } catch {
+        // Handled by user profile listener if needed
+      }
+    });
+    return () => unsub();
+  }, []);
+
+  // Public Catalog Listeners (Categories, Products, Banners, FAQs, Settings)
+  useEffect(() => {
+    let loadedCats = false;
+    let loadedProds = false;
+    const markReady = () => {
+      if (loadedCats && loadedProds) setCatalogLoading(false);
+    };
+
+    const unsubCats = onSnapshot(
+      query(collection(db, 'categories'), orderBy('sortOrder', 'asc')),
+      (snap) => {
+        setCategories(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Category, 'id'>) })));
+        loadedCats = true;
+        markReady();
+      },
+      (err) => {
+        loadedCats = true;
+        markReady();
+        handleFirestoreError(err, OperationType.LIST, 'categories');
+      }
+    );
+
+    const unsubProds = onSnapshot(
+      query(collection(db, 'products'), orderBy('salesCount', 'desc')),
+      (snap) => {
+        setProducts(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Product, 'id'>) })));
+        loadedProds = true;
+        markReady();
+      },
+      (err) => {
+        loadedProds = true;
+        markReady();
+        handleFirestoreError(err, OperationType.LIST, 'products');
+      }
+    );
+
+    const unsubBanners = onSnapshot(
+      query(collection(db, 'banners'), orderBy('sortOrder', 'asc')),
+      (snap) => {
+        setBanners(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Banner, 'id'>) })));
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'banners')
+    );
+
+    const unsubFaqs = onSnapshot(
+      query(collection(db, 'faqs'), orderBy('sortOrder', 'asc')),
+      (snap) => {
+        setFaqs(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<FaqItem, 'id'>) })));
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'faqs')
+    );
+
+    const unsubGateways = onSnapshot(
+      query(collection(db, 'paymentGateways'), orderBy('sortOrder', 'asc')),
+      (snap) => {
+        setPaymentGateways(
+          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PaymentGateway, 'id'>) }))
+        );
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'paymentGateways')
+    );
+
+    const unsubWhatsapp = onSnapshot(
+      query(collection(db, 'whatsappNumbers'), orderBy('sortOrder', 'asc')),
+      (snap) => {
+        setWhatsappNumbers(
+          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<WhatsAppNumberItem, 'id'>) }))
+        );
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'whatsappNumbers')
+    );
+
+    const unsubSettings = onSnapshot(
+      doc(db, 'settings', 'store'),
+      (snap) => {
+        if (snap.exists()) {
+          const data = snap.data() as StoreSettings;
+          setSettings(data);
+          initMarketingTrackers(data.gaMeasurementId, data.metaPixelId);
+        }
+      },
+      () => {
+        // If store settings haven't been created yet, keep defaults silently
+      }
+    );
+
+    return () => {
+      unsubCats();
+      unsubProds();
+      unsubBanners();
+      unsubFaqs();
+      unsubGateways();
+      unsubWhatsapp();
+      unsubSettings();
+    };
+  }, []);
+
+  // Reviews listener: approved publicly, or all if root admin
+  useEffect(() => {
+    const q = isAdmin
+      ? query(collection(db, 'reviews'), orderBy('createdAt', 'desc'))
+      : query(collection(db, 'reviews'), where('isApproved', '==', true));
+
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        setReviews(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Review, 'id'>) })));
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'reviews')
+    );
+    return () => unsub();
+  }, [isAdmin]);
+
+  // Authenticated User Listeners: profile, wishlist, notifications, orders
+  useEffect(() => {
+    if (!authReady || !user) return;
+
+    const unsubProfile = onSnapshot(
+      doc(db, 'users', user.uid),
+      (snap) => {
+        if (snap.exists()) {
+          setUserProfile(snap.data() as UserProfile);
+        }
+      },
+      (err) => handleFirestoreError(err, OperationType.GET, `users/${user.uid}`)
+    );
+
+    const unsubWishlist = onSnapshot(
+      collection(db, 'users', user.uid, 'wishlist'),
+      (snap) => {
+        setWishlistIds(snap.docs.map((d) => d.id));
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, `users/${user.uid}/wishlist`)
+    );
+
+    const unsubNotifs = onSnapshot(
+      query(collection(db, 'users', user.uid, 'notifications'), orderBy('createdAt', 'desc')),
+      (snap) => {
+        setNotifications(
+          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<UserNotification, 'id'>) }))
+        );
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, `users/${user.uid}/notifications`)
+    );
+
+    const ordersQuery =
+      user.email === ROOT_ADMIN_EMAIL && user.emailVerified
+        ? query(collection(db, 'orders'), orderBy('createdAt', 'desc'))
+        : query(collection(db, 'orders'), where('userId', '==', user.uid));
+
+    const unsubOrders = onSnapshot(
+      ordersQuery,
+      (snap) => {
+        const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Order, 'id'>) }));
+        list.sort((a, b) => {
+          const ta = (a.createdAt as { toMillis?: () => number })?.toMillis?.() ?? 0;
+          const tb = (b.createdAt as { toMillis?: () => number })?.toMillis?.() ?? 0;
+          return tb - ta;
+        });
+        setOrders(list);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'orders')
+    );
+
+    return () => {
+      unsubProfile();
+      unsubWishlist();
+      unsubNotifs();
+      unsubOrders();
+    };
+  }, [authReady, user]);
+
+  const signInWithGoogle = useCallback(async () => {
+    try {
+      await signInWithPopup(auth, googleProvider);
+      showToast('تم تسجيل الدخول بنجاح', 'success');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (!msg.includes('popup-closed-by-user')) {
+        showToast('تعذر تسجيل الدخول عبر جوجل، يرجى المحاولة مرة أخرى.', 'error');
+      }
+    }
+  }, [showToast]);
+
+  const logout = useCallback(async () => {
+    await signOut(auth);
+    showToast('تم تسجيل الخروج', 'info');
+  }, [showToast]);
+
+  const addToCart = useCallback(
+    (productId: string, quantity = 1, openDrawer = true) => {
+      const product = products.find((p) => p.id === productId);
+      if (!product || !product.inStock || product.stockCount <= 0) {
+        showToast('هذا المنتج غير متوفر حالياً', 'error');
+        return;
+      }
+      setCart((prev) => {
+        const existing = prev.find((i) => i.productId === productId);
+        if (existing) {
+          const nextQty = Math.min(10, existing.quantity + quantity);
+          return prev.map((i) => (i.productId === productId ? { ...i, quantity: nextQty } : i));
+        }
+        if (prev.length >= 10) {
+          showToast('الحد الأقصى للطلب الواحد هو 10 منتجات مختلفة', 'error');
+          return prev;
+        }
+        return [...prev, { productId, quantity: Math.min(10, quantity) }];
+      });
+      trackConversionEvent('add_to_cart', {
+        currency: 'EGP',
+        value: product.discountedPrice * quantity,
+        item_name: product.nameEn,
+      });
+      showToast(`تمت إضافة "${product.nameAr}" إلى السلة`, 'success');
+      if (openDrawer) setCartOpen(true);
+    },
+    [products, showToast]
+  );
+
+  const removeFromCart = useCallback((productId: string) => {
+    setCart((prev) => prev.filter((i) => i.productId !== productId));
+  }, []);
+
+  const updateCartQuantity = useCallback((productId: string, quantity: number) => {
+    if (quantity <= 0) {
+      setCart((prev) => prev.filter((i) => i.productId !== productId));
+      return;
+    }
+    setCart((prev) =>
+      prev.map((i) => (i.productId === productId ? { ...i, quantity: Math.min(20, quantity) } : i))
+    );
+  }, []);
+
+  const clearCart = useCallback(() => {
+    setCart([]);
+    setAppliedCoupon(null);
+  }, []);
+
+  const applyCouponCode = useCallback(
+    async (rawCode: string) => {
+      const code = rawCode.trim().toUpperCase();
+      if (!code || !/^[A-Z0-9_-]{2,32}$/.test(code)) {
+        showToast('صيغة كود الخصم غير صالحة', 'error');
+        return;
+      }
+      if (!user) {
+        showToast('يرجى تسجيل الدخول أولاً لتطبيق كود الخصم', 'info');
+        return;
+      }
+      try {
+        const snap = await getDoc(doc(db, 'coupons', code));
+        if (!snap.exists()) {
+          showToast('كود الخصم غير موجود', 'error');
+          return;
+        }
+        const coupon = snap.data() as Coupon;
+        if (!coupon.isActive) {
+          showToast('هذا الكوبون غير مفعل حالياً', 'error');
+          return;
+        }
+        if (coupon.maxUses > 0 && coupon.usedCount >= coupon.maxUses) {
+          showToast('تم استهلاك الحد الأقصى لهذا الكوبون', 'error');
+          return;
+        }
+        if (coupon.expiresAt) {
+          const exp = new Date(coupon.expiresAt);
+          if (!Number.isNaN(exp.getTime()) && exp.getTime() < Date.now()) {
+            showToast('انتهت صلاحية كود الخصم', 'error');
+            return;
+          }
+        }
+        setAppliedCoupon(coupon);
+        showToast(`تم تطبيق كود الخصم ${coupon.code} بنجاح`, 'success');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.GET, `coupons/${code}`);
+      }
+    },
+    [user, showToast]
+  );
+
+  const removeCoupon = useCallback(() => {
+    setAppliedCoupon(null);
+  }, []);
+
+  const toggleWishlist = useCallback(
+    async (productId: string) => {
+      if (!user) {
+        showToast('سجّل الدخول لحفظ المنتجات في المفضلة', 'info');
+        await signInWithGoogle();
+        return;
+      }
+      const ref = doc(db, 'users', user.uid, 'wishlist', productId);
+      const exists = wishlistIds.includes(productId);
+      try {
+        if (exists) {
+          await deleteDoc(ref);
+          showToast('تمت الإزالة من المفضلة', 'info');
+        } else {
+          await setDoc(ref, {
+            productId,
+            userId: user.uid,
+            addedAt: serverTimestamp(),
+          });
+          showToast('تمت الإضافة إلى المفضلة', 'success');
+        }
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}/wishlist/${productId}`);
+      }
+    },
+    [user, wishlistIds, showToast, signInWithGoogle]
+  );
+
+  const markNotificationRead = useCallback(
+    async (notificationId: string) => {
+      if (!user) return;
+      const ref = doc(db, 'users', user.uid, 'notifications', notificationId);
+      try {
+        await updateDoc(ref, {
+          isRead: true,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `users/${user.uid}/notifications/${notificationId}`);
+      }
+    },
+    [user]
+  );
+
+  const value: StoreContextValue = {
+    user,
+    authReady,
+    isAdmin,
+    userProfile,
+    categories,
+    products,
+    banners,
+    faqs,
+    reviews,
+    paymentGateways,
+    whatsappNumbers,
+    orders,
+    wishlistIds,
+    notifications,
+    settings,
+    catalogLoading,
+    cart,
+    cartOpen,
+    setCartOpen,
+    appliedCoupon,
+    currentPath,
+    navigate,
+    signInWithGoogle,
+    logout,
+    addToCart,
+    removeFromCart,
+    updateCartQuantity,
+    clearCart,
+    applyCouponCode,
+    removeCoupon,
+    toggleWishlist,
+    markNotificationRead,
+    toasts,
+    showToast,
+    dismissToast,
+  };
+
+  return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
+}
+
+export function useStore() {
+  const ctx = useContext(StoreContext);
+  if (!ctx) throw new Error('useStore must be used inside StoreProvider');
+  return ctx;
+}

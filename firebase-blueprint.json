@@ -1,0 +1,380 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized store administrator record.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
+        "grantedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "grantedBy", "createdAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Digital product category in MemoStore.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-z0-9\\-]+$" },
+        "nameAr": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "nameEn": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[a-z0-9\\-]+$" },
+        "descriptionAr": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "imageUrl": { "type": "string", "minLength": 0, "maxLength": 300000 },
+        "sortOrder": { "type": "number" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "nameAr", "nameEn", "slug", "descriptionAr", "imageUrl", "sortOrder", "isActive", "createdAt", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Public digital subscription or software product listing (no private credentials).",
+      "type": "object",
+      "properties": {
+        "nameAr": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "nameEn": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 140, "pattern": "^[a-z0-9\\-]+$" },
+        "shortDescAr": { "type": "string", "minLength": 4, "maxLength": 300 },
+        "fullDescAr": { "type": "string", "minLength": 4, "maxLength": 4000 },
+        "categoryId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-z0-9\\-]+$" },
+        "durationLabel": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "originalPrice": { "type": "number" },
+        "discountedPrice": { "type": "number" },
+        "stockCount": { "type": "number" },
+        "inStock": { "type": "boolean" },
+        "isFeatured": { "type": "boolean" },
+        "isBestSeller": { "type": "boolean" },
+        "imageUrl": { "type": "string", "minLength": 0, "maxLength": 300000 },
+        "logoKey": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "features": { "type": "array" },
+        "deliveryNoteAr": { "type": "string", "minLength": 2, "maxLength": 300 },
+        "salesCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "nameAr", "nameEn", "slug", "shortDescAr", "fullDescAr", "categoryId",
+        "durationLabel", "originalPrice", "discountedPrice", "stockCount", "inStock",
+        "isFeatured", "isBestSeller", "imageUrl", "logoKey", "features",
+        "deliveryNoteAr", "salesCount", "createdAt", "updatedAt"
+      ]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private customer profile containing PII isolated by owner/admin read rules.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
+        "phone": { "type": "string", "minLength": 0, "maxLength": 20 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "phone", "createdAt", "updatedAt"]
+    },
+    "WishlistItem": {
+      "title": "WishlistItem",
+      "description": "Customer saved product in wishlist subcollection.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "addedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "userId", "addedAt"]
+    },
+    "UserNotification": {
+      "title": "UserNotification",
+      "description": "Order progress notification delivered to customer.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "orderNumber": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "titleAr": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "messageAr": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "isRead": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "orderId", "orderNumber", "titleAr", "messageAr", "isRead", "createdAt", "updatedAt"]
+    },
+    "Coupon": {
+      "title": "Coupon",
+      "description": "Discount coupon code.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^[A-Z0-9_\\-]+$" },
+        "discountType": { "type": "string", "enum": ["percent", "fixed"] },
+        "discountValue": { "type": "number" },
+        "minOrderAmount": { "type": "number" },
+        "maxUses": { "type": "number" },
+        "usedCount": { "type": "number" },
+        "isActive": { "type": "boolean" },
+        "expiresAt": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "discountType", "discountValue", "minOrderAmount", "maxUses", "usedCount", "isActive", "expiresAt", "createdAt", "updatedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer order record with manual payment verification status.",
+      "type": "object",
+      "properties": {
+        "orderNumber": { "type": "string", "minLength": 5, "maxLength": 40, "pattern": "^[A-Z0-9\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "customerEmail": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
+        "customerPhone": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "items": { "type": "array" },
+        "subtotal": { "type": "number" },
+        "discountAmount": { "type": "number" },
+        "couponCode": { "type": "string", "minLength": 0, "maxLength": 32 },
+        "totalAmount": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["vodafone_cash", "instapay", "e_wallet", "manual_transfer"] },
+        "paymentWalletNumber": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "paymentReference": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "status": { "type": "string", "enum": ["awaiting_payment", "payment_submitted", "payment_verified", "delivered", "cancelled"] },
+        "adminNote": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "orderNumber", "userId", "customerName", "customerEmail", "customerPhone",
+        "items", "subtotal", "discountAmount", "couponCode", "totalAmount",
+        "paymentMethod", "paymentWalletNumber", "paymentReference", "status",
+        "adminNote", "createdAt", "updatedAt"
+      ]
+    },
+    "OrderPaymentProof": {
+      "title": "OrderPaymentProof",
+      "description": "Manual payment confirmation screenshot and transfer reference.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "imageDataUrl": { "type": "string", "minLength": 0, "maxLength": 300000 },
+        "referenceText": { "type": "string", "minLength": 0, "maxLength": 200 },
+        "walletNumber": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "userId", "imageDataUrl", "referenceText", "walletNumber", "createdAt"]
+    },
+    "OrderDelivery": {
+      "title": "OrderDelivery",
+      "description": "Private digital subscription activation details delivered by admin after payment verification.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "activationTitleAr": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "accountEmailOrKey": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "accountPasswordOrCode": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "instructionsAr": { "type": "string", "minLength": 2, "maxLength": 2000 },
+        "deliveredByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "activationTitleAr", "accountEmailOrKey", "accountPasswordOrCode", "instructionsAr", "deliveredByUid", "createdAt", "updatedAt"]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Customer product review and testimonial.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "rating": { "type": "number" },
+        "commentAr": { "type": "string", "minLength": 4, "maxLength": 800 },
+        "isApproved": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "userId", "authorName", "rating", "commentAr", "isApproved", "createdAt", "updatedAt"]
+    },
+    "Banner": {
+      "title": "Banner",
+      "description": "Homepage promotional banner managed by admin.",
+      "type": "object",
+      "properties": {
+        "titleAr": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "subtitleAr": { "type": "string", "minLength": 0, "maxLength": 240 },
+        "ctaTextAr": { "type": "string", "minLength": 2, "maxLength": 50 },
+        "targetUrl": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "imageUrl": { "type": "string", "minLength": 0, "maxLength": 300000 },
+        "isActive": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["titleAr", "subtitleAr", "ctaTextAr", "targetUrl", "imageUrl", "isActive", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "FaqItem": {
+      "title": "FaqItem",
+      "description": "Frequently asked question displayed on homepage.",
+      "type": "object",
+      "properties": {
+        "questionAr": { "type": "string", "minLength": 4, "maxLength": 240 },
+        "answerAr": { "type": "string", "minLength": 4, "maxLength": 1500 },
+        "sortOrder": { "type": "number" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["questionAr", "answerAr", "sortOrder", "isActive", "createdAt", "updatedAt"]
+    },
+    "StoreSettings": {
+      "title": "StoreSettings",
+      "description": "Public store settings, payment wallet numbers, and marketing tracking IDs.",
+      "type": "object",
+      "properties": {
+        "storeName": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "announcementAr": { "type": "string", "minLength": 0, "maxLength": 200 },
+        "showAnnouncement": { "type": "boolean" },
+        "vodafoneCashNumber": { "type": "string", "minLength": 6, "maxLength": 25 },
+        "instaPayHandle": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "otherWalletsInfo": { "type": "string", "minLength": 0, "maxLength": 240 },
+        "whatsappNumber": { "type": "string", "minLength": 6, "maxLength": 25 },
+        "supportEmail": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "facebookUrl": { "type": "string", "minLength": 0, "maxLength": 240 },
+        "instagramUrl": { "type": "string", "minLength": 0, "maxLength": 240 },
+        "tiktokUrl": { "type": "string", "minLength": 0, "maxLength": 240 },
+        "gaMeasurementId": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "metaPixelId": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "storeName", "announcementAr", "showAnnouncement", "vodafoneCashNumber",
+        "instaPayHandle", "otherWalletsInfo", "whatsappNumber", "supportEmail",
+        "facebookUrl", "instagramUrl", "tiktokUrl", "gaMeasurementId", "metaPixelId", "updatedAt"
+      ]
+    },
+    "ContactMessage": {
+      "title": "ContactMessage",
+      "description": "Customer inquiry submitted via Contact form.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
+        "phone": { "type": "string", "minLength": 0, "maxLength": 20 },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "message": { "type": "string", "minLength": 4, "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["new", "replied", "closed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "email", "phone", "subject", "message", "status", "createdAt", "updatedAt"]
+    },
+    "PaymentGateway": {
+      "title": "PaymentGateway",
+      "description": "Configurable Egyptian and digital payment gateway displayed at checkout.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nameAr": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "providerType": { "type": "string", "enum": ["vodafone_cash", "instapay", "e_wallet", "manual_transfer"] },
+        "accountLabelAr": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "accountValue": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "instructionsAr": { "type": "string", "minLength": 0, "maxLength": 400 },
+        "isActive": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "nameAr", "providerType", "accountLabelAr", "accountValue", "instructionsAr", "isActive", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "WhatsAppNumberItem": {
+      "title": "WhatsAppNumberItem",
+      "description": "Store WhatsApp customer support number managed by the owner.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "labelAr": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "phoneNumber": { "type": "string", "minLength": 6, "maxLength": 25 },
+        "departmentAr": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "isActive": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "labelAr", "phoneNumber", "departmentAr", "isActive", "sortOrder", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Authorized admin UIDs."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Digital product categories."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Digital subscriptions and services catalog."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private customer profile records."
+    },
+    "/users/{userId}/wishlist/{productId}": {
+      "schema": { "$ref": "#/entities/WishlistItem" },
+      "description": "Customer wishlist items."
+    },
+    "/users/{userId}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/UserNotification" },
+      "description": "Order progress notifications for a customer."
+    },
+    "/coupons/{couponCode}": {
+      "schema": { "$ref": "#/entities/Coupon" },
+      "description": "Discount coupons."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Customer orders."
+    },
+    "/orders/{orderId}/paymentProofs/{proofId}": {
+      "schema": { "$ref": "#/entities/OrderPaymentProof" },
+      "description": "Manual payment proof screenshots and references."
+    },
+    "/orders/{orderId}/delivery/{deliveryId}": {
+      "schema": { "$ref": "#/entities/OrderDelivery" },
+      "description": "Private digital subscription activation details."
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/Review" },
+      "description": "Customer product reviews."
+    },
+    "/banners/{bannerId}": {
+      "schema": { "$ref": "#/entities/Banner" },
+      "description": "Homepage promotional banners."
+    },
+    "/faqs/{faqId}": {
+      "schema": { "$ref": "#/entities/FaqItem" },
+      "description": "Frequently asked questions."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/StoreSettings" },
+      "description": "Public store configuration document (store)."
+    },
+    "/contactMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/ContactMessage" },
+      "description": "Customer support inquiries."
+    },
+    "/paymentGateways/{gatewayId}": {
+      "schema": { "$ref": "#/entities/PaymentGateway" },
+      "description": "Configurable store payment gateways managed by the owner."
+    },
+    "/whatsappNumbers/{waId}": {
+      "schema": { "$ref": "#/entities/WhatsAppNumberItem" },
+      "description": "Configurable WhatsApp support numbers managed by the owner."
+    }
+  }
+}
