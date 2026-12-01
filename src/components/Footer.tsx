@@ -53,6 +53,11 @@ export function Footer() {
                 </button>
               </li>
               <li>
+                <button type="button" onClick={() => navigate('/why-us')} className="hover:text-[#D4AF37] transition-colors cursor-pointer">
+                  لماذا نحن
+                </button>
+              </li>
+              <li>
                 <button type="button" onClick={() => navigate('/wishlist')} className="hover:text-[#D4AF37] transition-colors cursor-pointer">
                   المفضلة
                 </button>

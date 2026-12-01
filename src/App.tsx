@@ -17,6 +17,7 @@ import { OrderConfirmationPage } from './pages/OrderConfirmationPage';
 import { PoliciesPage } from './pages/PoliciesPage';
 import { ProductDetailPage } from './pages/ProductDetailPage';
 import { TrackOrderPage } from './pages/TrackOrderPage';
+import { WhyUsPage } from './pages/WhyUsPage';
 import { WishlistPage } from './pages/WishlistPage';
 
 function AppRouter() {
@@ -46,6 +47,8 @@ function AppRouter() {
     content = <TrackOrderPage />;
   } else if (basePath === '/faq') {
     content = <FaqPage />;
+  } else if (basePath === '/why-us') {
+    content = <WhyUsPage />;
   } else if (
     basePath === '/policies' ||
     basePath === '/privacy' ||

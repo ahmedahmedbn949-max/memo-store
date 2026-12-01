@@ -27,6 +27,7 @@ export function Header() {
     { label: 'المنتجات', path: '/products' },
     { label: 'تتبع الطلب', path: '/track-order' },
     { label: 'الأسئلة الشائعة', path: '/faq' },
+    { label: 'لماذا نحن', path: '/why-us' },
     { label: 'تواصل معنا', path: '/contact' },
     isAdmin
       ? { label: 'لوحة التحكم', path: '/admin', highlight: true }
@@ -56,7 +57,7 @@ export function Header() {
       )}
 
       <header className="bg-[#0B0B0B]/95 backdrop-blur-md border-b border-white/10">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4 lg:gap-8">
           {/* Zone 1: Single text element Brand Wordmark */}
           <a
             href="/"
@@ -70,7 +71,7 @@ export function Header() {
           </a>
 
           {/* Zone 2: Concise single-line navigation links */}
-          <nav aria-label="التنقل الرئيسي" className="hidden md:flex items-center gap-4 lg:gap-7 text-xs lg:text-sm font-medium">
+          <nav aria-label="التنقل الرئيسي" className="hidden md:flex items-center gap-3 lg:gap-6 text-xs lg:text-sm font-medium">
             {navLinks.map((item) => {
               const active =
                 item.path === '/'
