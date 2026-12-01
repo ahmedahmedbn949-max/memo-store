@@ -168,7 +168,12 @@ service cloud.firestore {
         && data.customerPhone is string && data.customerPhone.size() >= 8 && data.customerPhone.size() <= 20
         && data.items is list && data.items.size() >= 1 && data.items.size() <= 10
         && data.items[0] is map
-        && data.items[0].productId is string && data.items[0].productId.size() <= 128
+        && data.items[0].keys().hasAll(['productId', 'nameAr', 'durationLabel', 'unitPrice', 'quantity'])
+        && data.items[0].keys().hasOnly(['productId', 'nameAr', 'durationLabel', 'unitPrice', 'quantity'])
+        && isValidId(data.items[0].productId)
+        && data.items[0].nameAr is string && data.items[0].nameAr.size() >= 1 && data.items[0].nameAr.size() <= 140
+        && data.items[0].durationLabel is string && data.items[0].durationLabel.size() >= 1 && data.items[0].durationLabel.size() <= 60
+        && data.items[0].unitPrice is number && data.items[0].unitPrice >= 0 && data.items[0].unitPrice <= 1000000
         && data.items[0].quantity is number && data.items[0].quantity >= 1 && data.items[0].quantity <= 50
         && data.subtotal is number && data.subtotal >= 0 && data.subtotal <= 10000000
         && data.discountAmount is number && data.discountAmount >= 0 && data.discountAmount <= data.subtotal
@@ -471,6 +476,27 @@ service cloud.firestore {
         && incoming().userId == request.auth.uid
         && incoming().status in ['awaiting_payment', 'payment_submitted']
         && incoming().adminNote == ''
+        && exists(/databases/$(database)/documents/products/$(incoming().items[0].productId))
+        && incoming().items[0].unitPrice >= get(/databases/$(database)/documents/products/$(incoming().items[0].productId)).data.discountedPrice - 1
+        && incoming().subtotal >= (incoming().items[0].unitPrice * incoming().items[0].quantity) - 1
+        && (
+          (incoming().couponCode == '' && incoming().discountAmount == 0)
+          || (
+            incoming().couponCode != ''
+            && isValidId(incoming().couponCode)
+            && exists(/databases/$(database)/documents/coupons/$(incoming().couponCode))
+            && get(/databases/$(database)/documents/coupons/$(incoming().couponCode)).data.isActive == true
+            && (get(/databases/$(database)/documents/coupons/$(incoming().couponCode)).data.maxUses == 0
+              || get(/databases/$(database)/documents/coupons/$(incoming().couponCode)).data.usedCount < get(/databases/$(database)/documents/coupons/$(incoming().couponCode)).data.maxUses)
+            && incoming().subtotal >= get(/databases/$(database)/documents/coupons/$(incoming().couponCode)).data.minOrderAmount
+            && (
+              (get(/databases/$(database)/documents/coupons/$(incoming().couponCode)).data.discountType == 'percent'
+                && incoming().discountAmount <= (incoming().subtotal * get(/databases/$(database)/documents/coupons/$(incoming().couponCode)).data.discountValue / 100) + 1)
+              || (get(/databases/$(database)/documents/coupons/$(incoming().couponCode)).data.discountType == 'fixed'
+                && incoming().discountAmount <= get(/databases/$(database)/documents/coupons/$(incoming().couponCode)).data.discountValue + 1)
+            )
+          )
+        )
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isSignedIn() && isValidId(orderId) && isValidOrder(incoming()) && (
@@ -484,16 +510,19 @@ service cloud.firestore {
           && incoming().status == 'payment_submitted'
           && incoming().orderNumber == existing().orderNumber
           && incoming().userId == existing().userId
+          && incoming().items == existing().items
           && incoming().subtotal == existing().subtotal
           && incoming().discountAmount == existing().discountAmount
+          && incoming().couponCode == existing().couponCode
           && incoming().totalAmount == existing().totalAmount
+          && incoming().adminNote == existing().adminNote
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly(['paymentMethod', 'paymentWalletNumber', 'paymentReference', 'status', 'updatedAt']))
       );
       allow delete: if isRootAdmin() && isValidId(orderId);
 
-      // Payment Proof Subcollection (Master Gate)
+      // Payment Proof Subcollection (Master Gate with Atomicity Guarantee via getAfter)
       match /paymentProofs/{proofId} {
         allow get: if isValidId(orderId) && isValidId(proofId) && (
           isAdmin() || (isSignedIn() && get(/databases/$(database)/documents/orders/$(orderId)).data.userId == request.auth.uid)
@@ -504,8 +533,9 @@ service cloud.firestore {
           && incoming().orderId == orderId
           && incoming().userId == request.auth.uid
           && incoming().createdAt == request.time
-          && get(/databases/$(database)/documents/orders/$(orderId)).data.userId == request.auth.uid
-          && get(/databases/$(database)/documents/orders/$(orderId)).data.status in ['awaiting_payment', 'payment_submitted'];
+          && existsAfter(/databases/$(database)/documents/orders/$(orderId))
+          && getAfter(/databases/$(database)/documents/orders/$(orderId)).data.userId == request.auth.uid
+          && getAfter(/databases/$(database)/documents/orders/$(orderId)).data.status in ['awaiting_payment', 'payment_submitted'];
         allow update: if false;
         allow delete: if isAdmin() && isValidId(orderId) && isValidId(proofId);
       }

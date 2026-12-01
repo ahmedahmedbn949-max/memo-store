@@ -3,7 +3,7 @@ import { CheckCircle2, Copy, KeyRound, Lock, Search, Upload } from 'lucide-react
 import { doc, getDoc, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { useStore } from '../context/StoreContext';
 import { useSeoMeta } from '../hooks/useSeoMeta';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { db, getArabicFirestoreErrorMessage, logFirestoreError, OperationType } from '../firebase';
 import { compressImageToDataUrl } from '../lib/imageUtils';
 import { clampStr, formatEGP, formatTimestampAr } from '../lib/validation';
 import type { Order, OrderDelivery, OrderStatus } from '../types';
@@ -69,9 +69,9 @@ export function TrackOrderPage() {
           setDelivery({ id: snap.id, ...(snap.data() as Omit<OrderDelivery, 'id'>) });
         }
       })
-      .catch((err) =>
-        handleFirestoreError(err, OperationType.GET, `orders/${selectedOrder.id}/delivery/credentials`)
-      )
+      .catch((err) => {
+        logFirestoreError(err, OperationType.GET, `orders/${selectedOrder.id}/delivery/credentials`);
+      })
       .finally(() => setLoadingDelivery(false));
   }, [selectedOrder, user]);
 
@@ -101,7 +101,7 @@ export function TrackOrderPage() {
 
   const handleSubmitProofUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user || !selectedOrder) return;
+    if (!user || !selectedOrder || updatingProof) return;
     const cleanRef = clampStr(newRef, SCHEMA_LIMITS.PAYMENT_REF_MAX);
     const cleanWallet = clampStr(newWallet, 40);
     if (!cleanRef && !newProofImg) {
@@ -133,7 +133,11 @@ export function TrackOrderPage() {
       setNewProofImg('');
       showToast('تم تحديث إثبات الدفع بنجاح', 'success');
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `orders/${selectedOrder.id}`);
+      logFirestoreError(err, OperationType.UPDATE, `orders/${selectedOrder.id}`);
+      showToast(
+        getArabicFirestoreErrorMessage(err, 'تعذر إرسال إثبات الدفع. يرجى المحاولة مرة أخرى.'),
+        'error'
+      );
     } finally {
       setUpdatingProof(false);
     }

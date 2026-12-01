@@ -4,8 +4,8 @@
 1. **Owner-Only Admin Authority**: Only the verified-email store owner (`ahmedahmedbn949@gmail.com`) may create/update/delete categories, products, payment gateways, banners, FAQs, coupons, store settings, approve/delete reviews, or deliver order credentials.
 2. **PII Isolation**: `/users/{userId}` and `/orders/{orderId}` contain PII (`email`, `phone`, `customerEmail`, `customerPhone`) and are strictly readable only by the owning authenticated user (`request.auth.uid`) or an admin.
 3. **Digital Credential Protection**: `/orders/{orderId}/delivery/{deliveryId}` holds private subscription accounts/codes. Only admins may write to this subcollection; only the parent order owner or admin may read it.
-4. **Payment Integrity**: Customers cannot set an order status to `payment_verified` or `delivered`, nor alter `totalAmount`, `subtotal`, `discountAmount`, or `userId` after creation.
-5. **Relational & Referential Integrity**: Every `Product.categoryId` must reference an existing `/categories/{categoryId}` document. Every `WishlistItem` must reference an existing `/products/{productId}` document. Every `Order` subcollection write verifies parent `/orders/{orderId}` ownership via `get()`.
+4. **Payment & Financial Integrity**: Customers cannot set an order status to `payment_verified` or `delivered`, nor alter `items`, `totalAmount`, `subtotal`, `discountAmount`, `couponCode`, `adminNote`, or `userId` after creation. New orders validate `items[0]` against live product pricing and active coupon bounds.
+5. **Relational & Referential Integrity**: Every `Product.categoryId` must reference an existing `/categories/{categoryId}` document. Every `WishlistItem` must reference an existing `/products/{productId}` document. Every `/orders/{orderId}/paymentProofs/{proofId}` write verifies parent `/orders/{orderId}` ownership and pending status atomically via `existsAfter()` / `getAfter()`.
 6. **Temporal Integrity & Volumetric Bounds**: All `createdAt`/`updatedAt` timestamps must equal `request.time`. All strings and lists enforce explicit `.size()` bounds.
 
 ## 2. The "Dirty Dozen" Attack Payloads

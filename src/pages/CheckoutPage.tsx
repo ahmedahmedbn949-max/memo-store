@@ -1,9 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Copy, ShieldCheck, Upload, Wallet } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AlertCircle, Copy, ShieldCheck, Upload, Wallet } from 'lucide-react';
 import { doc, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { useStore } from '../context/StoreContext';
 import { useSeoMeta } from '../hooks/useSeoMeta';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { db, getArabicFirestoreErrorMessage, logFirestoreError, OperationType } from '../firebase';
 import { trackConversionEvent } from '../lib/analytics';
 import { compressImageToDataUrl } from '../lib/imageUtils';
 import {
@@ -80,6 +80,9 @@ export function CheckoutPage() {
   const [proofImage, setProofImage] = useState('');
   const [couponInput, setCouponInput] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const submittingRef = useRef(false);
+  const orderSubmittedRef = useRef(false);
 
   const selectedGateway =
     availableGateways.find((g) => g.id === selectedGatewayId) || availableGateways[0];
@@ -114,7 +117,10 @@ export function CheckoutPage() {
     })
     .filter((x): x is { productId: string; quantity: number; product: NonNullable<typeof products[number]> } => x !== null);
 
-  const subtotal = Math.round(items.reduce((sum, i) => sum + i.product.discountedPrice * i.quantity, 0));
+  const subtotal = items.reduce(
+    (sum, i) => sum + Math.round(i.product.discountedPrice) * i.quantity,
+    0
+  );
   let discountAmount = 0;
   if (appliedCoupon && subtotal >= appliedCoupon.minOrderAmount) {
     discountAmount =
@@ -122,6 +128,8 @@ export function CheckoutPage() {
         ? Math.round((subtotal * appliedCoupon.discountValue) / 100)
         : Math.min(subtotal, Math.round(appliedCoupon.discountValue));
   }
+  const effectiveCouponCode =
+    appliedCoupon && discountAmount > 0 ? appliedCoupon.code : '';
   const totalAmount = Math.max(0, subtotal - discountAmount);
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -130,9 +138,12 @@ export function CheckoutPage() {
     try {
       const dataUrl = await compressImageToDataUrl(file, 1000, 250000);
       setProofImage(dataUrl);
+      setSubmitError(null);
       showToast('تم إرفاق صورة إيصال التحويل بنجاح', 'success');
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'تعذر تحميل الصورة', 'error');
+      const msg = err instanceof Error ? err.message : 'تعذر تحميل الصورة';
+      setSubmitError(msg);
+      showToast(msg, 'error');
     }
   };
 
@@ -147,41 +158,80 @@ export function CheckoutPage() {
 
   const handleSubmitOrder = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user || !user.emailVerified) {
-      showToast('يرجى تسجيل الدخول بحساب جوجل لإتمام الطلب', 'info');
-      await signInWithGoogle();
+    if (submittingRef.current || orderSubmittedRef.current) {
+      return;
+    }
+
+    setSubmitError(null);
+
+    if (!user) {
+      const msg = 'يرجى تسجيل الدخول بحساب جوجل لإتمام الطلب وحفظ بيانات التفعيل.';
+      setSubmitError(msg);
+      showToast(msg, 'info');
+      submittingRef.current = true;
+      try {
+        await signInWithGoogle();
+      } finally {
+        submittingRef.current = false;
+      }
+      return;
+    }
+
+    if (!user.emailVerified) {
+      const msg = 'حسابك غير موثق بالبريد الإلكتروني. يرجى تسجيل الدخول بحساب جوجل موثق لإتمام الطلب.';
+      setSubmitError(msg);
+      showToast(msg, 'error');
       return;
     }
 
     if (items.length === 0) {
-      showToast('سلتك فارغة', 'error');
+      const msg = 'سلتك فارغة. يرجى إضافة منتج أولاً.';
+      setSubmitError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+
+    if (!selectedGateway) {
+      const msg = 'يرجى اختيار طريقة الدفع المناسبة.';
+      setSubmitError(msg);
+      showToast(msg, 'error');
       return;
     }
 
     const cleanName = clampStr(customerName, 100);
     const cleanEmail = clampStr(customerEmail, SCHEMA_LIMITS.EMAIL_MAX);
-    const cleanPhone = clampStr(customerPhone.replace(/\s+/g, ''), SCHEMA_LIMITS.PHONE_MAX);
+    const cleanPhone = clampStr(customerPhone.replace(/[\s-]/g, ''), SCHEMA_LIMITS.PHONE_MAX);
     const cleanWallet = clampStr(paymentWalletNumber, 40);
     const cleanRef = clampStr(paymentReference, SCHEMA_LIMITS.PAYMENT_REF_MAX);
 
     if (cleanName.length < 2) {
-      showToast('يرجى إدخال الاسم الكامل', 'error');
+      const msg = 'يرجى إدخال الاسم الكامل (حرفين على الأقل).';
+      setSubmitError(msg);
+      showToast(msg, 'error');
       return;
     }
     if (!isValidEgyptPhone(cleanPhone)) {
-      showToast('يرجى إدخال رقم هاتف مصري صحيح (مثال: 01012345678)', 'error');
+      const msg = 'يرجى إدخال رقم هاتف مصري صحيح (مثال: 01012345678).';
+      setSubmitError(msg);
+      showToast(msg, 'error');
       return;
     }
     if (!isValidEmail(cleanEmail)) {
-      showToast('يرجى إدخال بريد إلكتروني صحيح', 'error');
+      const msg = 'يرجى إدخال بريد إلكتروني صحيح.';
+      setSubmitError(msg);
+      showToast(msg, 'error');
       return;
     }
     if (!cleanRef && !proofImage && !cleanWallet) {
-      showToast('يرجى إدخال رقم المرجع أو إرفاق صورة إيصال التحويل لإثبات الدفع', 'error');
+      const msg = 'يرجى إدخال رقم المحفظة المحول منها أو رقم المرجع أو إرفاق صورة الإيصال لإثبات الدفع.';
+      setSubmitError(msg);
+      showToast(msg, 'error');
       return;
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
+
     const orderId = `ord_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
     const orderNumber = generateOrderNumber();
     const hasProof = Boolean(cleanRef || proofImage);
@@ -200,14 +250,14 @@ export function CheckoutPage() {
       customerPhone: cleanPhone,
       items: items.slice(0, SCHEMA_LIMITS.ORDER_ITEMS_MAX).map((i) => ({
         productId: i.product.id,
-        nameAr: i.product.nameAr,
-        durationLabel: i.product.durationLabel,
-        unitPrice: Math.round(i.product.discountedPrice),
-        quantity: i.quantity,
+        nameAr: clampStr(i.product.nameAr || 'منتج رقمي', SCHEMA_LIMITS.NAME_MAX),
+        durationLabel: clampStr(i.product.durationLabel || 'اشتراك', 60),
+        unitPrice: Math.max(0, Math.round(i.product.discountedPrice)),
+        quantity: Math.max(1, Math.min(50, Math.round(i.quantity))),
       })),
       subtotal,
       discountAmount,
-      couponCode: appliedCoupon ? appliedCoupon.code : '',
+      couponCode: effectiveCouponCode,
       totalAmount,
       paymentMethod: selectedGateway.providerType,
       paymentWalletNumber: cleanWallet,
@@ -219,7 +269,7 @@ export function CheckoutPage() {
     });
 
     if (hasProof) {
-      const proofId = `proof_${Date.now().toString(36)}`;
+      const proofId = `proof_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
       batch.set(doc(db, 'orders', orderId, 'paymentProofs', proofId), {
         orderId,
         userId: user.uid,
@@ -232,6 +282,7 @@ export function CheckoutPage() {
 
     try {
       await batch.commit();
+      orderSubmittedRef.current = true;
       trackConversionEvent('begin_checkout_submitted', {
         currency: 'EGP',
         value: totalAmount,
@@ -241,8 +292,15 @@ export function CheckoutPage() {
       showToast(`تم تسجيل طلبك رقم ${orderNumber} بنجاح`, 'success');
       navigate(`/order-confirmation/${orderId}`);
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `orders/${orderId}`);
+      logFirestoreError(err, OperationType.CREATE, `orders/${orderId}`);
+      const msg = getArabicFirestoreErrorMessage(
+        err,
+        'تعذر تسجيل الطلب حالياً. يرجى التحقق من البيانات والمحاولة مرة أخرى.'
+      );
+      setSubmitError(msg);
+      showToast(msg, 'error');
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -505,6 +563,16 @@ export function CheckoutPage() {
               <span className="text-[#D4AF37] tabular-nums">{formatEGP(totalAmount)}</span>
             </div>
           </div>
+
+          {submitError && (
+            <div
+              role="alert"
+              className="flex items-start gap-2.5 p-3.5 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-300 leading-relaxed"
+            >
+              <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+              <span>{submitError}</span>
+            </div>
+          )}
 
           <button
             type="submit"

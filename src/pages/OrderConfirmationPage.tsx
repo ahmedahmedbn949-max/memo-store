@@ -3,7 +3,7 @@ import { CheckCircle2, Copy, Search } from 'lucide-react';
 import { doc, getDoc } from 'firebase/firestore';
 import { useStore } from '../context/StoreContext';
 import { useSeoMeta } from '../hooks/useSeoMeta';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { db, logFirestoreError, OperationType } from '../firebase';
 import { formatEGP } from '../lib/validation';
 import type { Order } from '../types';
 
@@ -35,7 +35,9 @@ export function OrderConfirmationPage({ orderId }: { orderId: string }) {
           setOrder({ id: snap.id, ...(snap.data() as Omit<Order, 'id'>) });
         }
       })
-      .catch((err) => handleFirestoreError(err, OperationType.GET, `orders/${orderId}`))
+      .catch((err) => {
+        logFirestoreError(err, OperationType.GET, `orders/${orderId}`);
+      })
       .finally(() => setLoading(false));
   }, [orderId, orders, user]);
 

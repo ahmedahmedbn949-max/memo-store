@@ -20,7 +20,16 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { auth, db, googleProvider, handleFirestoreError, OperationType, ROOT_ADMIN_EMAIL } from '../firebase';
+import {
+  auth,
+  db,
+  getArabicFirestoreErrorMessage,
+  googleProvider,
+  handleFirestoreError,
+  logFirestoreError,
+  OperationType,
+  ROOT_ADMIN_EMAIL,
+} from '../firebase';
 import { initMarketingTrackers, trackConversionEvent } from '../lib/analytics';
 import { getArabicAuthErrorMessage, getFirebaseAuthErrorCode } from '../lib/authErrors';
 import { HERO_IMAGE_PATH } from '../lib/seedData';
@@ -478,7 +487,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       unsubNotifs();
       unsubOrders();
     };
-  }, [authReady, user]);
+  }, [authReady, user, isAdmin]);
 
   const signInWithGoogle = useCallback(async () => {
     if (authInFlightRef.current) return;
@@ -625,7 +634,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setAppliedCoupon(coupon);
         showToast(`تم تطبيق كود الخصم ${coupon.code} بنجاح`, 'success');
       } catch (err) {
-        handleFirestoreError(err, OperationType.GET, `coupons/${code}`);
+        logFirestoreError(err, OperationType.GET, `coupons/${code}`);
+        showToast(
+          getArabicFirestoreErrorMessage(err, 'تعذر التحقق من كود الخصم حالياً. حاول مرة أخرى.'),
+          'error'
+        );
       }
     },
     [user, showToast]

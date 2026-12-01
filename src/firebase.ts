@@ -40,11 +40,11 @@ export interface FirestoreErrorInfo {
   };
 }
 
-export function handleFirestoreError(
+export function logFirestoreError(
   error: unknown,
   operationType: OperationType,
   path: string | null
-): never {
+): FirestoreErrorInfo {
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
@@ -63,6 +63,40 @@ export function handleFirestoreError(
     path,
   };
   console.error('Firestore Error:', JSON.stringify(errInfo));
+  return errInfo;
+}
+
+export function getArabicFirestoreErrorMessage(error: unknown, fallback = 'تعذر إتمام العملية. يرجى المحاولة مرة أخرى.'): string {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code || '').toLowerCase()
+      : '';
+  const msg = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+
+  if (code.includes('permission-denied') || msg.includes('missing or insufficient permissions')) {
+    return 'تم رفض العملية بسبب الصلاحيات أو عدم تطابق بيانات الطلب. تأكد من تسجيل الدخول بحساب جوجل وتحديث السلة ثم حاول مرة أخرى.';
+  }
+  if (code.includes('unauthenticated') || msg.includes('unauthenticated')) {
+    return 'انتهت جلسة تسجيل الدخول. يرجى تسجيل الدخول بحساب جوجل ثم إعادة المحاولة.';
+  }
+  if (code.includes('unavailable') || msg.includes('network') || msg.includes('offline')) {
+    return 'تعذر الاتصال بقاعدة البيانات. يرجى التحقق من اتصال الإنترنت والمحاولة مرة أخرى.';
+  }
+  if (code.includes('resource-exhausted') || msg.includes('quota')) {
+    return 'الخدمة مشغولة مؤقتاً أو تم تجاوز حد الاستخدام. يرجى المحاولة لاحقاً.';
+  }
+  if (code.includes('invalid-argument') || msg.includes('longer than')) {
+    return 'حجم البيانات أو الصورة المرفقة كبير جداً. يرجى تقليل حجم الصورة والمحاولة مرة أخرى.';
+  }
+  return fallback;
+}
+
+export function handleFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null
+): never {
+  const errInfo = logFirestoreError(error, operationType, path);
   throw new Error(JSON.stringify(errInfo));
 }
 
