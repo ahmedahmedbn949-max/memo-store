@@ -26,6 +26,7 @@ export function Header() {
     { label: 'الرئيسية', path: '/' },
     { label: 'المنتجات', path: '/products' },
     { label: 'تتبع الطلب', path: '/track-order' },
+    { label: 'الأسئلة الشائعة', path: '/faq' },
     { label: 'تواصل معنا', path: '/contact' },
     isAdmin
       ? { label: 'لوحة التحكم', path: '/admin', highlight: true }
@@ -69,7 +70,7 @@ export function Header() {
           </a>
 
           {/* Zone 2: Concise single-line navigation links */}
-          <nav aria-label="التنقل الرئيسي" className="hidden md:flex items-center gap-7 text-sm font-medium">
+          <nav aria-label="التنقل الرئيسي" className="hidden md:flex items-center gap-4 lg:gap-7 text-xs lg:text-sm font-medium">
             {navLinks.map((item) => {
               const active =
                 item.path === '/'

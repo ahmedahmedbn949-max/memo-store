@@ -11,8 +11,10 @@ import { CartPage } from './pages/CartPage';
 import { CatalogPage } from './pages/CatalogPage';
 import { CheckoutPage } from './pages/CheckoutPage';
 import { ContactPage } from './pages/ContactPage';
+import { FaqPage } from './pages/FaqPage';
 import { HomePage } from './pages/HomePage';
 import { OrderConfirmationPage } from './pages/OrderConfirmationPage';
+import { PoliciesPage } from './pages/PoliciesPage';
 import { ProductDetailPage } from './pages/ProductDetailPage';
 import { TrackOrderPage } from './pages/TrackOrderPage';
 import { WishlistPage } from './pages/WishlistPage';
@@ -42,6 +44,15 @@ function AppRouter() {
     content = <OrderConfirmationPage orderId={orderId} />;
   } else if (basePath === '/track-order') {
     content = <TrackOrderPage />;
+  } else if (basePath === '/faq') {
+    content = <FaqPage />;
+  } else if (
+    basePath === '/policies' ||
+    basePath === '/privacy' ||
+    basePath === '/terms' ||
+    basePath === '/refund-policy'
+  ) {
+    content = <PoliciesPage />;
   } else if (basePath === '/account') {
     content = <AccountPage />;
   } else if (basePath === '/wishlist') {

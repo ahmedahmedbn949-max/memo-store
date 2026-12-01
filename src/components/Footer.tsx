@@ -48,6 +48,11 @@ export function Footer() {
                 </button>
               </li>
               <li>
+                <button type="button" onClick={() => navigate('/faq')} className="hover:text-[#D4AF37] transition-colors cursor-pointer">
+                  الأسئلة الشائعة
+                </button>
+              </li>
+              <li>
                 <button type="button" onClick={() => navigate('/wishlist')} className="hover:text-[#D4AF37] transition-colors cursor-pointer">
                   المفضلة
                 </button>
@@ -113,6 +118,49 @@ export function Footer() {
                 ))}
               </div>
             </div>
+
+            <div className="pt-3 border-t border-white/10 space-y-2">
+              <h4 className="text-xs font-semibold text-white">السياسات</h4>
+              <ul className="space-y-1.5 text-xs text-neutral-400">
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/policies?tab=refund')}
+                    className="hover:text-[#D4AF37] transition-colors cursor-pointer"
+                  >
+                    سياسة الاسترجاع والضمان
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/policies?tab=privacy')}
+                    className="hover:text-[#D4AF37] transition-colors cursor-pointer"
+                  >
+                    سياسة الخصوصية
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/policies?tab=terms')}
+                    className="hover:text-[#D4AF37] transition-colors cursor-pointer"
+                  >
+                    الشروط والأحكام
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/policies?tab=delivery')}
+                    className="hover:text-[#D4AF37] transition-colors cursor-pointer"
+                  >
+                    سياسة التسليم الرقمي
+                  </button>
+                </li>
+              </ul>
+            </div>
+
             <div className="flex items-center gap-4 pt-2 text-xs text-neutral-400">
               {settings.facebookUrl && (
                 <a href={sanitizeHref(settings.facebookUrl)} target="_blank" rel="noopener noreferrer" className="hover:text-[#D4AF37] transition-colors">
