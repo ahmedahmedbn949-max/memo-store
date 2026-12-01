@@ -258,4 +258,31 @@ export interface WhatsAppNumberItem {
   updatedAt?: unknown;
 }
 
+export interface HomepageConfig {
+  heroEyebrowAr: string;
+  heroTitleAr: string;
+  heroSubtitleAr: string;
+  heroPrimaryCtaAr: string;
+  heroPrimaryCtaUrl: string;
+  heroSecondaryCtaAr: string;
+  heroSecondaryCtaUrl: string;
+  heroImageUrl: string;
+  showHeroSection: boolean;
+  showPromoBanners: boolean;
+  showCategoriesSection: boolean;
+  categoriesTitleAr: string;
+  categoriesSubtitleAr: string;
+  showProductsSection: boolean;
+  productsTitleAr: string;
+  productsSubtitleAr: string;
+  showWhyUsSection: boolean;
+  showReviewsSection: boolean;
+  showFaqsSection: boolean;
+  showContactCtaSection: boolean;
+  contactCtaTitleAr: string;
+  contactCtaSubtitleAr: string;
+  updatedAt?: unknown;
+}
+
+
 

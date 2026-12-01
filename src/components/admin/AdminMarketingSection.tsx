@@ -13,12 +13,11 @@ import {
 } from 'firebase/firestore';
 import { useStore } from '../../context/StoreContext';
 import { db, handleFirestoreError, OperationType } from '../../firebase';
-import { HERO_IMAGE_PATH } from '../../lib/seedData';
 import { clampStr, formatEGP, formatTimestampAr, normalizeEgyptWhatsApp } from '../../lib/validation';
 import type { ContactMessage, Coupon, StoreSettings } from '../../types';
 
 export function AdminMarketingSection({ section }: { section: 'coupons' | 'reviews' | 'content' | 'messages' | 'settings' }) {
-  const { reviews, banners, faqs, settings, products, showToast } = useStore();
+  const { reviews, faqs, settings, products, showToast } = useStore();
 
   // Coupons state
   const [coupons, setCoupons] = useState<Coupon[]>([]);
@@ -28,12 +27,6 @@ export function AdminMarketingSection({ section }: { section: 'coupons' | 'revie
   const [newMin, setNewMin] = useState('100');
   const [newMaxUses, setNewMaxUses] = useState('100');
   const [newExpires, setNewExpires] = useState('2027-12-31');
-
-  // Banner state
-  const [bTitle, setBTitle] = useState('');
-  const [bSub, setBSub] = useState('');
-  const [bCta, setBCta] = useState('تصفح العروض');
-  const [bUrl, setBUrl] = useState('/products?offers=true');
 
   // FAQ state
   const [fQuestion, setFQuestion] = useState('');
@@ -130,29 +123,6 @@ export function AdminMarketingSection({ section }: { section: 'coupons' | 'revie
       showToast('تم حذف التقييم', 'info');
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `reviews/${id}`);
-    }
-  };
-
-  const handleAddBanner = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const id = `ban_${Date.now().toString(36)}`;
-    try {
-      await setDoc(doc(db, 'banners', id), {
-        titleAr: clampStr(bTitle, 140),
-        subtitleAr: clampStr(bSub, 240),
-        ctaTextAr: clampStr(bCta, 50),
-        targetUrl: clampStr(bUrl, 200),
-        imageUrl: HERO_IMAGE_PATH,
-        isActive: true,
-        sortOrder: banners.length + 1,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      setBTitle('');
-      setBSub('');
-      showToast('تمت إضافة البانر بنجاح', 'success');
-    } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `banners/${id}`);
     }
   };
 
@@ -357,79 +327,6 @@ export function AdminMarketingSection({ section }: { section: 'coupons' | 'revie
   if (section === 'content') {
     return (
       <div className="space-y-8">
-        {/* Banners */}
-        <div className="bg-[#141414] border border-white/10 rounded-2xl p-6 space-y-5">
-          <h3 className="text-lg font-bold text-white">بانرات الصفحة الرئيسية</h3>
-          <form onSubmit={handleAddBanner} className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
-            <input
-              type="text"
-              required
-              value={bTitle}
-              onChange={(e) => setBTitle(e.target.value)}
-              placeholder="عنوان البانر"
-              className="bg-[#0B0B0B] border border-white/15 rounded-xl px-3 py-2 text-white"
-            />
-            <input
-              type="text"
-              value={bSub}
-              onChange={(e) => setBSub(e.target.value)}
-              placeholder="وصف مختصر"
-              className="bg-[#0B0B0B] border border-white/15 rounded-xl px-3 py-2 text-white"
-            />
-            <input
-              type="text"
-              required
-              value={bCta}
-              onChange={(e) => setBCta(e.target.value)}
-              placeholder="نص الزر"
-              className="bg-[#0B0B0B] border border-white/15 rounded-xl px-3 py-2 text-white"
-            />
-            <input
-              type="text"
-              required
-              dir="ltr"
-              value={bUrl}
-              onChange={(e) => setBUrl(e.target.value)}
-              placeholder="/products?offers=true"
-              className="bg-[#0B0B0B] border border-white/15 rounded-xl px-3 py-2 text-white font-mono-num"
-            />
-            <div className="sm:col-span-2">
-              <button type="submit" className="px-5 py-2.5 bg-[#D4AF37] text-[#0B0B0B] text-xs font-bold rounded-xl cursor-pointer">
-                إضافة بانر
-              </button>
-            </div>
-          </form>
-
-          <div className="space-y-2.5">
-            {banners.map((b) => (
-              <div key={b.id} className="p-4 rounded-xl bg-[#0B0B0B] border border-white/10 flex items-center justify-between gap-4">
-                <div>
-                  <p className="text-sm font-bold text-white">{b.titleAr}</p>
-                  <p className="text-xs text-neutral-400">{b.subtitleAr}</p>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateDoc(doc(db, 'banners', b.id), { isActive: !b.isActive, updatedAt: serverTimestamp() })
-                    }
-                    className="px-3 py-1.5 border border-white/15 text-xs text-white rounded-lg cursor-pointer"
-                  >
-                    {b.isActive ? 'إخفاء' : 'تفعيل'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => deleteDoc(doc(db, 'banners', b.id))}
-                    className="p-2 text-red-400 hover:bg-red-500/10 rounded-lg cursor-pointer"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
         {/* FAQs */}
         <div className="bg-[#141414] border border-white/10 rounded-2xl p-6 space-y-5">
           <h3 className="text-lg font-bold text-white">الأسئلة الشائعة (FAQ)</h3>

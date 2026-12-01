@@ -19,6 +19,8 @@ export function AccountPage() {
     notifications,
     markNotificationRead,
     signInWithGoogle,
+    authBusy,
+    authError,
     logout,
     navigate,
     showToast,
@@ -86,11 +88,17 @@ export function AccountPage() {
           </p>
           <button
             type="button"
+            disabled={authBusy}
             onClick={signInWithGoogle}
-            className="w-full py-3.5 bg-[#D4AF37] text-[#0B0B0B] text-sm font-bold rounded-xl hover:bg-[#E5C158] transition-colors cursor-pointer"
+            className="w-full py-3.5 bg-[#D4AF37] text-[#0B0B0B] text-sm font-bold rounded-xl hover:bg-[#E5C158] disabled:opacity-60 transition-colors cursor-pointer"
           >
-            المتابعة باستخدام حساب جوجل
+            {authBusy ? 'جاري فتح تسجيل الدخول عبر جوجل...' : 'المتابعة باستخدام حساب جوجل'}
           </button>
+          {authError && (
+            <p role="alert" className="text-xs text-red-400 bg-red-500/10 border border-red-500/25 rounded-xl p-3 leading-relaxed">
+              {authError}
+            </p>
+          )}
         </div>
       </div>
     );

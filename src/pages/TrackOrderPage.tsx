@@ -18,7 +18,7 @@ const STATUS_LABELS: Record<OrderStatus, string> = {
 };
 
 export function TrackOrderPage() {
-  const { user, orders, currentPath, signInWithGoogle, showToast, settings } = useStore();
+  const { user, orders, currentPath, signInWithGoogle, authBusy, authError, showToast, settings } = useStore();
   const initialNum = new URLSearchParams(currentPath.split('?')[1] || '').get('num') || '';
 
   const [searchNum, setSearchNum] = useState(initialNum);
@@ -159,11 +159,17 @@ export function TrackOrderPage() {
           </p>
           <button
             type="button"
+            disabled={authBusy}
             onClick={signInWithGoogle}
-            className="px-7 py-3 bg-[#D4AF37] text-[#0B0B0B] text-sm font-bold rounded-xl hover:bg-[#E5C158] transition-colors cursor-pointer"
+            className="px-7 py-3 bg-[#D4AF37] text-[#0B0B0B] text-sm font-bold rounded-xl hover:bg-[#E5C158] disabled:opacity-60 transition-colors cursor-pointer"
           >
-            تسجيل الدخول بحساب جوجل
+            {authBusy ? 'جاري فتح تسجيل الدخول عبر جوجل...' : 'تسجيل الدخول بحساب جوجل'}
           </button>
+          {authError && (
+            <p role="alert" className="text-xs text-red-400 bg-red-500/10 border border-red-500/25 rounded-xl p-3 leading-relaxed">
+              {authError}
+            </p>
+          )}
         </div>
       </div>
     );

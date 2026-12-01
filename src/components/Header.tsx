@@ -13,6 +13,7 @@ export function Header() {
     navigate,
     notifications,
     signInWithGoogle,
+    authBusy,
   } = useStore();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [announcementDismissed, setAnnouncementDismissed] = useState(false);
@@ -146,13 +147,14 @@ export function Header() {
             {!user && (
               <button
                 type="button"
+                disabled={authBusy}
                 onClick={() => {
                   setMobileMenuOpen(false);
                   signInWithGoogle();
                 }}
-                className="w-full text-center px-4 py-3 rounded-xl text-sm font-semibold border border-[#D4AF37]/40 text-[#D4AF37] hover:bg-[#D4AF37]/10 transition-colors cursor-pointer"
+                className="w-full text-center px-4 py-3 rounded-xl text-sm font-semibold border border-[#D4AF37]/40 text-[#D4AF37] hover:bg-[#D4AF37]/10 disabled:opacity-60 transition-colors cursor-pointer"
               >
-                تسجيل الدخول بحساب جوجل
+                {authBusy ? 'جاري فتح تسجيل الدخول...' : 'تسجيل الدخول بحساب جوجل'}
               </button>
             )}
           </div>

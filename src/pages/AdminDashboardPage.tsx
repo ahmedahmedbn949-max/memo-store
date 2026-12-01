@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
+  Image as ImageIcon,
   LayoutGrid,
   Lock,
   Megaphone,
@@ -17,6 +18,7 @@ import {
 import { collection, doc, getCountFromServer, serverTimestamp, setDoc } from 'firebase/firestore';
 import { AdminCatalogSection } from '../components/admin/AdminCatalogSection';
 import { AdminGatewaysSection } from '../components/admin/AdminGatewaysSection';
+import { AdminHomepageSection } from '../components/admin/AdminHomepageSection';
 import { AdminMarketingSection } from '../components/admin/AdminMarketingSection';
 import { AdminOrdersSection } from '../components/admin/AdminOrdersSection';
 import { AdminWhatsAppSection } from '../components/admin/AdminWhatsAppSection';
@@ -28,10 +30,11 @@ import { clampStr, formatEGP, normalizeEgyptWhatsApp } from '../lib/validation';
 
 type AdminTab =
   | 'overview'
+  | 'homepage'
   | 'orders'
   | 'catalog'
-  | 'gateways'
   | 'whatsapp'
+  | 'gateways'
   | 'coupons'
   | 'reviews'
   | 'content'
@@ -48,6 +51,8 @@ export function AdminDashboardPage() {
     paymentGateways,
     whatsappNumbers,
     signInWithGoogle,
+    authBusy,
+    authError,
     showToast,
     settings,
   } = useStore();
@@ -119,13 +124,21 @@ export function AdminDashboardPage() {
             الوصول إلى لوحة التحكم محصور حصرياً على حساب مالك متجر MemoStore المعتمد.
           </p>
           {!user ? (
-            <button
-              type="button"
-              onClick={signInWithGoogle}
-              className="px-6 py-3 bg-[#D4AF37] text-[#0B0B0B] text-sm font-bold rounded-xl cursor-pointer"
-            >
-              تسجيل الدخول بحساب جوجل
-            </button>
+            <div className="space-y-3">
+              <button
+                type="button"
+                disabled={authBusy}
+                onClick={signInWithGoogle}
+                className="px-6 py-3 bg-[#D4AF37] text-[#0B0B0B] text-sm font-bold rounded-xl disabled:opacity-60 cursor-pointer"
+              >
+                {authBusy ? 'جاري فتح تسجيل الدخول عبر جوجل...' : 'تسجيل الدخول بحساب جوجل'}
+              </button>
+              {authError && (
+                <p role="alert" className="text-xs text-red-400 bg-red-500/10 border border-red-500/25 rounded-xl p-3 leading-relaxed">
+                  {authError}
+                </p>
+              )}
+            </div>
           ) : (
             <p className="text-xs text-red-400">
               الحساب الحالي ({user.email}) ليس حساب مالك المتجر.
@@ -189,13 +202,14 @@ export function AdminDashboardPage() {
 
   const navItems: { id: AdminTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
     { id: 'overview', label: 'نظرة عامة والتحكم السريع', icon: BarChart3 },
+    { id: 'homepage', label: 'بانر وإعدادات الرئيسية', icon: ImageIcon },
     { id: 'orders', label: `الطلبات (${orders.length})`, icon: ShoppingBag },
     { id: 'catalog', label: `المنتجات والأسعار (${products.length})`, icon: Package },
     { id: 'whatsapp', label: `أرقام الواتساب (${whatsappNumbers.length + 1})`, icon: MessageCircle },
     { id: 'gateways', label: `بوابات الدفع (${paymentGateways.length})`, icon: Wallet },
     { id: 'coupons', label: 'الكوبونات', icon: Tag },
     { id: 'reviews', label: 'التقييمات', icon: Star },
-    { id: 'content', label: 'البانرات والأسئلة', icon: Megaphone },
+    { id: 'content', label: 'الأسئلة الشائعة (FAQ)', icon: Megaphone },
     { id: 'messages', label: 'رسائل العملاء', icon: MessageSquare },
     { id: 'settings', label: 'إعدادات المتجر الكاملة', icon: Settings },
   ];
@@ -336,6 +350,14 @@ export function AdminDashboardPage() {
                   <div className="grid grid-cols-1 gap-2">
                     <button
                       type="button"
+                      onClick={() => setTab('homepage')}
+                      className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#D4AF37] text-[#0B0B0B] text-xs font-bold rounded-xl hover:bg-[#E5C158] transition-colors cursor-pointer"
+                    >
+                      <ImageIcon className="w-4 h-4" />
+                      <span>تغيير بانر وإعدادات الصفحة الرئيسية</span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setTab('catalog')}
                       className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#0B0B0B] border border-[#D4AF37]/40 text-[#D4AF37] text-xs font-bold rounded-xl hover:bg-[#D4AF37] hover:text-[#0B0B0B] transition-colors cursor-pointer"
                     >
@@ -435,6 +457,7 @@ export function AdminDashboardPage() {
             </div>
           )}
 
+          {tab === 'homepage' && <AdminHomepageSection />}
           {tab === 'orders' && <AdminOrdersSection />}
           {tab === 'catalog' && <AdminCatalogSection />}
           {tab === 'whatsapp' && <AdminWhatsAppSection />}

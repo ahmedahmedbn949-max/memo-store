@@ -316,6 +316,48 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidHomepageConfig(data) {
+      return data.keys().hasAll([
+          'heroEyebrowAr', 'heroTitleAr', 'heroSubtitleAr', 'heroPrimaryCtaAr',
+          'heroPrimaryCtaUrl', 'heroSecondaryCtaAr', 'heroSecondaryCtaUrl', 'heroImageUrl',
+          'showHeroSection', 'showPromoBanners', 'showCategoriesSection', 'categoriesTitleAr',
+          'categoriesSubtitleAr', 'showProductsSection', 'productsTitleAr', 'productsSubtitleAr',
+          'showWhyUsSection', 'showReviewsSection', 'showFaqsSection', 'showContactCtaSection',
+          'contactCtaTitleAr', 'contactCtaSubtitleAr', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'heroEyebrowAr', 'heroTitleAr', 'heroSubtitleAr', 'heroPrimaryCtaAr',
+          'heroPrimaryCtaUrl', 'heroSecondaryCtaAr', 'heroSecondaryCtaUrl', 'heroImageUrl',
+          'showHeroSection', 'showPromoBanners', 'showCategoriesSection', 'categoriesTitleAr',
+          'categoriesSubtitleAr', 'showProductsSection', 'productsTitleAr', 'productsSubtitleAr',
+          'showWhyUsSection', 'showReviewsSection', 'showFaqsSection', 'showContactCtaSection',
+          'contactCtaTitleAr', 'contactCtaSubtitleAr', 'updatedAt'
+        ])
+        && data.heroEyebrowAr is string && data.heroEyebrowAr.size() >= 2 && data.heroEyebrowAr.size() <= 140
+        && data.heroTitleAr is string && data.heroTitleAr.size() >= 2 && data.heroTitleAr.size() <= 160
+        && data.heroSubtitleAr is string && data.heroSubtitleAr.size() >= 4 && data.heroSubtitleAr.size() <= 500
+        && data.heroPrimaryCtaAr is string && data.heroPrimaryCtaAr.size() >= 2 && data.heroPrimaryCtaAr.size() <= 50
+        && data.heroPrimaryCtaUrl is string && data.heroPrimaryCtaUrl.size() >= 1 && data.heroPrimaryCtaUrl.size() <= 200
+        && data.heroSecondaryCtaAr is string && data.heroSecondaryCtaAr.size() >= 2 && data.heroSecondaryCtaAr.size() <= 50
+        && data.heroSecondaryCtaUrl is string && data.heroSecondaryCtaUrl.size() >= 1 && data.heroSecondaryCtaUrl.size() <= 200
+        && data.heroImageUrl is string && data.heroImageUrl.size() <= 300000
+        && data.showHeroSection is bool
+        && data.showPromoBanners is bool
+        && data.showCategoriesSection is bool
+        && data.categoriesTitleAr is string && data.categoriesTitleAr.size() >= 2 && data.categoriesTitleAr.size() <= 120
+        && data.categoriesSubtitleAr is string && data.categoriesSubtitleAr.size() <= 240
+        && data.showProductsSection is bool
+        && data.productsTitleAr is string && data.productsTitleAr.size() >= 2 && data.productsTitleAr.size() <= 120
+        && data.productsSubtitleAr is string && data.productsSubtitleAr.size() <= 240
+        && data.showWhyUsSection is bool
+        && data.showReviewsSection is bool
+        && data.showFaqsSection is bool
+        && data.showContactCtaSection is bool
+        && data.contactCtaTitleAr is string && data.contactCtaTitleAr.size() >= 2 && data.contactCtaTitleAr.size() <= 140
+        && data.contactCtaSubtitleAr is string && data.contactCtaSubtitleAr.size() <= 320
+        && data.updatedAt is timestamp;
+    }
+
     // --- Connection Probe ---
     match /test/connection {
       allow get: if true;
@@ -586,6 +628,17 @@ service cloud.firestore {
       allow update: if isAdmin() && isValidId(waId) && isValidWhatsAppNumber(incoming())
         && incoming().id == existing().id && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
       allow delete: if isAdmin() && isValidId(waId);
+    }
+
+    // --- Homepage Banner & Section Configuration ---
+    match /homepageConfigs/{configId} {
+      allow get: if isValidId(configId) && configId == 'main';
+      allow list: if isRootAdmin();
+      allow create: if isAdmin() && isValidId(configId) && configId == 'main'
+        && isValidHomepageConfig(incoming()) && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(configId) && configId == 'main'
+        && isValidHomepageConfig(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if false;
     }
   }
 }

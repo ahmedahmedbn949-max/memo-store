@@ -1,7 +1,9 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  getRedirectResult,
   onAuthStateChanged,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   type User,
 } from 'firebase/auth';
@@ -20,12 +22,15 @@ import {
 } from 'firebase/firestore';
 import { auth, db, googleProvider, handleFirestoreError, OperationType, ROOT_ADMIN_EMAIL } from '../firebase';
 import { initMarketingTrackers, trackConversionEvent } from '../lib/analytics';
+import { getArabicAuthErrorMessage, getFirebaseAuthErrorCode } from '../lib/authErrors';
+import { HERO_IMAGE_PATH } from '../lib/seedData';
 import type {
   Banner,
   CartItem,
   Category,
   Coupon,
   FaqItem,
+  HomepageConfig,
   Order,
   PaymentGateway,
   Product,
@@ -58,9 +63,39 @@ const DEFAULT_SETTINGS: StoreSettings = {
   metaPixelId: '',
 };
 
+export const DEFAULT_HOMEPAGE_CONFIG: HomepageConfig = {
+  heroEyebrowAr: 'الاشتراكات الرقمية الموثوقة في مصر · الدفع بالجنيه المصري',
+  heroTitleAr: 'كل خدماتك واشتراكاتك الرقمية في مكان واحد',
+  heroSubtitleAr:
+    'احصل على اشتراكات الذكاء الاصطناعي، برامج التصميم، أدوات الإنتاجية ومنصات الترفيه الأصلية في مصر بأسعار تنافسية، مع دفع مرن عبر فودافون كاش وإنستاباي وتسليم رقمي موثوق.',
+  heroPrimaryCtaAr: 'تسوق الآن',
+  heroPrimaryCtaUrl: '/products',
+  heroSecondaryCtaAr: 'تتبع طلبك',
+  heroSecondaryCtaUrl: '/track-order',
+  heroImageUrl: HERO_IMAGE_PATH,
+  showHeroSection: true,
+  showPromoBanners: true,
+  showCategoriesSection: true,
+  categoriesTitleAr: 'أقسام الاشتراكات الرقمية',
+  categoriesSubtitleAr: 'اختر الفئة المناسبة لعملك أو دراستك أو ترفيهك',
+  showProductsSection: true,
+  productsTitleAr: 'مختارات MemoStore',
+  productsSubtitleAr: 'أشهر الاشتراكات المفعلة يومياً لعملائنا في جميع المحافظات',
+  showWhyUsSection: true,
+  showReviewsSection: true,
+  showFaqsSection: true,
+  showContactCtaSection: true,
+  contactCtaTitleAr: 'تحتاج مساعدة في اختيار الاشتراك المناسب؟',
+  contactCtaSubtitleAr:
+    'تواصل معنا مباشرة عبر نموذج التواصل أو واتساب وسيساعدك فريق MemoStore في ترشيح الخطة الأنسب لاستخدامك.',
+};
+
 interface StoreContextValue {
   user: User | null;
   authReady: boolean;
+  authBusy: boolean;
+  authError: string | null;
+  clearAuthError: () => void;
   isAdmin: boolean;
   userProfile: UserProfile | null;
   categories: Category[];
@@ -74,6 +109,7 @@ interface StoreContextValue {
   wishlistIds: string[];
   notifications: UserNotification[];
   settings: StoreSettings;
+  homepageConfig: HomepageConfig;
   catalogLoading: boolean;
   cart: CartItem[];
   cartOpen: boolean;
@@ -103,6 +139,9 @@ const CART_STORAGE_KEY = 'memostore_cart_v1';
 export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const authInFlightRef = useRef(false);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
 
   const [categories, setCategories] = useState<Category[]>([]);
@@ -116,6 +155,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [wishlistIds, setWishlistIds] = useState<string[]>([]);
   const [notifications, setNotifications] = useState<UserNotification[]>([]);
   const [settings, setSettings] = useState<StoreSettings>(DEFAULT_SETTINGS);
+  const [homepageConfig, setHomepageConfig] = useState<HomepageConfig>(DEFAULT_HOMEPAGE_CONFIG);
   const [catalogLoading, setCatalogLoading] = useState(true);
 
   const [cart, setCart] = useState<CartItem[]>(() => {
@@ -184,7 +224,39 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return user.email.toLowerCase() === ROOT_ADMIN_EMAIL.toLowerCase();
   }, [user]);
 
-  // Auth listener & user profile bootstrap
+  const clearAuthError = useCallback(() => {
+    setAuthError(null);
+  }, []);
+
+  // Handle Google OAuth redirect result if fallback redirect flow was triggered
+  useEffect(() => {
+    let active = true;
+    getRedirectResult(auth)
+      .then((result) => {
+        if (!active || !result?.user) return;
+        setAuthError(null);
+        showToast('تم تسجيل الدخول بنجاح', 'success');
+      })
+      .catch((err) => {
+        if (!active) return;
+        const code = getFirebaseAuthErrorCode(err);
+        console.error('[MemoStore Auth Redirect Error]', {
+          code: code || 'unknown',
+          hostname: typeof window !== 'undefined' ? window.location.hostname : '',
+          err,
+        });
+        const msg = getArabicAuthErrorMessage(err);
+        if (msg) {
+          setAuthError(msg);
+          showToast(msg, 'error');
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [showToast]);
+
+  // Auth listener & user profile bootstrap (supports Google and verified Email/Password users)
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
       setUser(firebaseUser);
@@ -197,6 +269,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setOrders([]);
         return;
       }
+
+      setAuthError(null);
 
       try {
         const userRef = doc(db, 'users', firebaseUser.uid);
@@ -305,6 +379,21 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }
     );
 
+    const unsubHomepageConfig = onSnapshot(
+      doc(db, 'homepageConfigs', 'main'),
+      (snap) => {
+        if (snap.exists()) {
+          setHomepageConfig({
+            ...DEFAULT_HOMEPAGE_CONFIG,
+            ...(snap.data() as Partial<HomepageConfig>),
+          });
+        }
+      },
+      () => {
+        // Keep defaults silently if homepage config doc hasn't been saved yet
+      }
+    );
+
     return () => {
       unsubCats();
       unsubProds();
@@ -313,6 +402,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       unsubGateways();
       unsubWhatsapp();
       unsubSettings();
+      unsubHomepageConfig();
     };
   }, []);
 
@@ -364,10 +454,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       (err) => handleFirestoreError(err, OperationType.LIST, `users/${user.uid}/notifications`)
     );
 
-    const ordersQuery =
-      user.email === ROOT_ADMIN_EMAIL && user.emailVerified
-        ? query(collection(db, 'orders'), orderBy('createdAt', 'desc'))
-        : query(collection(db, 'orders'), where('userId', '==', user.uid));
+    const ordersQuery = isAdmin
+      ? query(collection(db, 'orders'), orderBy('createdAt', 'desc'))
+      : query(collection(db, 'orders'), where('userId', '==', user.uid));
 
     const unsubOrders = onSnapshot(
       ordersQuery,
@@ -392,18 +481,61 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, [authReady, user]);
 
   const signInWithGoogle = useCallback(async () => {
+    if (authInFlightRef.current) return;
+    authInFlightRef.current = true;
+    setAuthBusy(true);
+    setAuthError(null);
+
     try {
       await signInWithPopup(auth, googleProvider);
+      setAuthError(null);
       showToast('تم تسجيل الدخول بنجاح', 'success');
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '';
-      if (!msg.includes('popup-closed-by-user')) {
-        showToast('تعذر تسجيل الدخول عبر جوجل، يرجى المحاولة مرة أخرى.', 'error');
+      const code = getFirebaseAuthErrorCode(err);
+      console.error('[MemoStore Google Auth Error]', {
+        code: code || 'unknown',
+        hostname: typeof window !== 'undefined' ? window.location.hostname : '',
+        authDomain: auth.config.authDomain,
+        err,
+      });
+
+      if (
+        code === 'auth/popup-blocked' ||
+        code === 'auth/operation-not-supported-in-this-environment'
+      ) {
+        try {
+          showToast('جارٍ التحويل لصفحة تسجيل الدخول عبر جوجل...', 'info');
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirectErr) {
+          const redirectCode = getFirebaseAuthErrorCode(redirectErr);
+          console.error('[MemoStore Google Redirect Fallback Error]', {
+            code: redirectCode || 'unknown',
+            hostname: typeof window !== 'undefined' ? window.location.hostname : '',
+            err: redirectErr,
+          });
+          const redirectMsg = getArabicAuthErrorMessage(redirectErr);
+          if (redirectMsg) {
+            setAuthError(redirectMsg);
+            showToast(redirectMsg, 'error');
+          }
+          return;
+        }
       }
+
+      const message = getArabicAuthErrorMessage(err);
+      if (message) {
+        setAuthError(message);
+        showToast(message, 'error');
+      }
+    } finally {
+      authInFlightRef.current = false;
+      setAuthBusy(false);
     }
   }, [showToast]);
 
   const logout = useCallback(async () => {
+    setAuthError(null);
     await signOut(auth);
     showToast('تم تسجيل الخروج', 'info');
   }, [showToast]);
@@ -550,6 +682,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const value: StoreContextValue = {
     user,
     authReady,
+    authBusy,
+    authError,
+    clearAuthError,
     isAdmin,
     userProfile,
     categories,
@@ -563,6 +698,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     wishlistIds,
     notifications,
     settings,
+    homepageConfig,
     catalogLoading,
     cart,
     cartOpen,

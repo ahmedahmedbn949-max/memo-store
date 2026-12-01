@@ -16,7 +16,7 @@ import { useStore } from '../context/StoreContext';
 import { useSeoMeta } from '../hooks/useSeoMeta';
 import { trackConversionEvent } from '../lib/analytics';
 import { HERO_IMAGE_PATH, initializeStoreInFirestore } from '../lib/seedData';
-import { buildWhatsAppUrl } from '../lib/validation';
+import { buildWhatsAppUrl, sanitizeHref, sanitizeImageSrc } from '../lib/validation';
 
 export function HomePage() {
   const {
@@ -26,6 +26,7 @@ export function HomePage() {
     faqs,
     reviews,
     settings,
+    homepageConfig,
     catalogLoading,
     isAdmin,
     navigate,
@@ -102,97 +103,121 @@ export function HomePage() {
       )}
 
       {/* Hero Section */}
-      <section className="relative pt-10 sm:pt-14">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch">
-            <div className="lg:col-span-6 flex flex-col justify-center space-y-6 py-4">
-              <p className="text-xs font-semibold text-[#D4AF37] tracking-wide">
-                الاشتراكات الرقمية الموثوقة في مصر · الدفع بالجنيه المصري
-              </p>
-              <h1 className="text-3xl sm:text-5xl font-bold text-white leading-[1.25]">
-                كل خدماتك واشتراكاتك الرقمية في مكان واحد
-              </h1>
-              <p className="text-base sm:text-lg text-neutral-300 leading-relaxed max-w-xl">
-                احصل على اشتراكات الذكاء الاصطناعي، برامج التصميم، أدوات الإنتاجية ومنصات الترفيه الأصلية في مصر بأسعار تنافسية، مع دفع مرن عبر فودافون كاش وإنستاباي وتسليم رقمي موثوق.
-              </p>
+      {homepageConfig.showHeroSection && (
+        <section className="relative pt-10 sm:pt-14">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch">
+              <div className="lg:col-span-6 flex flex-col justify-center space-y-6 py-4">
+                <p className="text-xs font-semibold text-[#D4AF37] tracking-wide">
+                  {homepageConfig.heroEyebrowAr}
+                </p>
+                <h1 className="text-3xl sm:text-5xl font-bold text-white leading-[1.25]">
+                  {homepageConfig.heroTitleAr}
+                </h1>
+                <p className="text-base sm:text-lg text-neutral-300 leading-relaxed max-w-xl">
+                  {homepageConfig.heroSubtitleAr}
+                </p>
 
-              <div className="flex flex-wrap items-center gap-4 pt-2">
-                <button
-                  type="button"
-                  onClick={() => navigate('/products')}
-                  className="inline-flex items-center gap-2 px-7 py-3.5 bg-[#D4AF37] text-[#0B0B0B] text-sm font-bold rounded-xl hover:bg-[#E5C158] transition-colors whitespace-nowrap cursor-pointer"
-                >
-                  <span>تسوق الآن</span>
-                  <ArrowLeft className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => navigate('/track-order')}
-                  className="px-6 py-3.5 border border-white/15 text-white text-sm font-semibold rounded-xl hover:border-[#D4AF37]/50 hover:text-[#D4AF37] transition-colors whitespace-nowrap cursor-pointer"
-                >
-                  تتبع طلبك
-                </button>
+                <div className="flex flex-wrap items-center gap-4 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => navigate(sanitizeHref(homepageConfig.heroPrimaryCtaUrl) || '/products')}
+                    className="inline-flex items-center gap-2 px-7 py-3.5 bg-[#D4AF37] text-[#0B0B0B] text-sm font-bold rounded-xl hover:bg-[#E5C158] transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <span>{homepageConfig.heroPrimaryCtaAr}</span>
+                    <ArrowLeft className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate(sanitizeHref(homepageConfig.heroSecondaryCtaUrl) || '/track-order')}
+                    className="px-6 py-3.5 border border-white/15 text-white text-sm font-semibold rounded-xl hover:border-[#D4AF37]/50 hover:text-[#D4AF37] transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    {homepageConfig.heroSecondaryCtaAr}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-3 gap-4 pt-6 border-t border-white/10 text-xs sm:text-sm">
+                  <div>
+                    <span className="block font-bold text-white tabular-nums">100% أصلية</span>
+                    <span className="text-neutral-400">تفعيل رسمي ومضمون</span>
+                  </div>
+                  <div>
+                    <span className="block font-bold text-white">دفع مصري</span>
+                    <span className="text-neutral-400">فودافون كاش وإنستاباي</span>
+                  </div>
+                  <div>
+                    <span className="block font-bold text-white">تسليم مؤمن</span>
+                    <span className="text-neutral-400">تتبع مباشر للطلب</span>
+                  </div>
+                </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-4 pt-6 border-t border-white/10 text-xs sm:text-sm">
-                <div>
-                  <span className="block font-bold text-white tabular-nums">100% أصلية</span>
-                  <span className="text-neutral-400">تفعيل رسمي ومضمون</span>
-                </div>
-                <div>
-                  <span className="block font-bold text-white">دفع مصري</span>
-                  <span className="text-neutral-400">فودافون كاش وإنستاباي</span>
-                </div>
-                <div>
-                  <span className="block font-bold text-white">تسليم مؤمن</span>
-                  <span className="text-neutral-400">تتبع مباشر للطلب</span>
+              <div className="lg:col-span-6">
+                <div className="relative h-full min-h-[280px] sm:min-h-[380px] rounded-2xl overflow-hidden border border-white/10 bg-[#141414]">
+                  <ResilientImage
+                    src={sanitizeImageSrc(homepageConfig.heroImageUrl) || HERO_IMAGE_PATH}
+                    alt={homepageConfig.heroTitleAr || 'MemoStore الاشتراكات الرقمية الفاخرة'}
+                    logoKey="custom"
+                    className="w-full h-full lg:h-full object-cover"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent pointer-events-none" />
                 </div>
               </div>
             </div>
-
-            <div className="lg:col-span-6">
-              <div className="relative h-full min-h-[280px] sm:min-h-[380px] rounded-2xl overflow-hidden border border-white/10 bg-[#141414]">
-                <ResilientImage
-                  src={HERO_IMAGE_PATH}
-                  alt="MemoStore الاشتراكات الرقمية الفاخرة"
-                  logoKey="custom"
-                  className="w-full h-full lg:h-full object-cover"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent pointer-events-none" />
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Active Admin Promotional Banner */}
-      {activeBanners.length > 0 && (
-        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="bg-[#141414] border border-[#D4AF37]/30 rounded-2xl p-6 sm:p-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
-            <div className="space-y-2">
-              <h2 className="text-xl sm:text-2xl font-bold text-[#D4AF37]">{activeBanners[0].titleAr}</h2>
-              {activeBanners[0].subtitleAr && (
-                <p className="text-sm text-neutral-300 max-w-2xl">{activeBanners[0].subtitleAr}</p>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={() => navigate(activeBanners[0].targetUrl || '/products')}
-              className="px-6 py-3 bg-[#D4AF37] text-[#0B0B0B] text-sm font-bold rounded-xl hover:bg-[#E5C158] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              {activeBanners[0].ctaTextAr}
-            </button>
           </div>
         </section>
       )}
 
+      {/* Active Admin Promotional Banners */}
+      {homepageConfig.showPromoBanners && activeBanners.length > 0 && (
+        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-4">
+          {activeBanners.map((banner) => {
+            const safeBannerImg = sanitizeImageSrc(banner.imageUrl);
+            return (
+              <div
+                key={banner.id}
+                className="bg-[#141414] border border-[#D4AF37]/30 rounded-2xl overflow-hidden flex flex-col md:flex-row items-stretch justify-between"
+              >
+                {safeBannerImg && (
+                  <div className="md:w-64 lg:w-72 h-44 md:h-auto bg-[#0B0B0B] shrink-0 overflow-hidden">
+                    <ResilientImage
+                      src={safeBannerImg}
+                      alt={banner.titleAr}
+                      logoKey="custom"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                )}
+                <div className="flex-1 p-6 sm:p-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+                  <div className="space-y-2">
+                    <h2 className="text-xl sm:text-2xl font-bold text-[#D4AF37]">{banner.titleAr}</h2>
+                    {banner.subtitleAr && (
+                      <p className="text-sm text-neutral-300 max-w-2xl">{banner.subtitleAr}</p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => navigate(sanitizeHref(banner.targetUrl) || '/products')}
+                    className="px-6 py-3 bg-[#D4AF37] text-[#0B0B0B] text-sm font-bold rounded-xl hover:bg-[#E5C158] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    {banner.ctaTextAr}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </section>
+      )}
+
       {/* Categories Section */}
-      {activeCategories.length > 0 && (
+      {homepageConfig.showCategoriesSection && activeCategories.length > 0 && (
         <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div>
-              <h2 className="text-2xl sm:text-3xl font-bold text-white">أقسام الاشتراكات الرقمية</h2>
-              <p className="text-sm text-neutral-400 mt-1.5">اختر الفئة المناسبة لعملك أو دراستك أو ترفيهك</p>
+              <h2 className="text-2xl sm:text-3xl font-bold text-white">{homepageConfig.categoriesTitleAr}</h2>
+              {homepageConfig.categoriesSubtitleAr && (
+                <p className="text-sm text-neutral-400 mt-1.5">{homepageConfig.categoriesSubtitleAr}</p>
+              )}
             </div>
             <button
               type="button"
@@ -234,11 +259,14 @@ export function HomePage() {
       )}
 
       {/* Featured / Best-Selling / Offers Products */}
+      {homepageConfig.showProductsSection && (
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <h2 className="text-2xl sm:text-3xl font-bold text-white">مختارات MemoStore</h2>
-            <p className="text-sm text-neutral-400 mt-1.5">أشهر الاشتراكات المفعلة يومياً لعملائنا في جميع المحافظات</p>
+            <h2 className="text-2xl sm:text-3xl font-bold text-white">{homepageConfig.productsTitleAr}</h2>
+            {homepageConfig.productsSubtitleAr && (
+              <p className="text-sm text-neutral-400 mt-1.5">{homepageConfig.productsSubtitleAr}</p>
+            )}
           </div>
 
           <div className="inline-flex items-center p-1 bg-[#141414] border border-white/10 rounded-xl self-start">
@@ -290,8 +318,10 @@ export function HomePage() {
           </div>
         )}
       </section>
+      )}
 
       {/* Why Choose MemoStore */}
+      {homepageConfig.showWhyUsSection && (
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
         <div className="max-w-2xl">
           <h2 className="text-2xl sm:text-3xl font-bold text-white">لماذا تختار MemoStore؟</h2>
@@ -337,9 +367,10 @@ export function HomePage() {
           })}
         </div>
       </section>
+      )}
 
       {/* Customer Reviews */}
-      {approvedReviews.length > 0 && (
+      {homepageConfig.showReviewsSection && approvedReviews.length > 0 && (
         <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
           <div>
             <h2 className="text-2xl sm:text-3xl font-bold text-white">آراء عملائنا</h2>
@@ -377,7 +408,7 @@ export function HomePage() {
       )}
 
       {/* FAQ Section */}
-      {activeFaqs.length > 0 && (
+      {homepageConfig.showFaqsSection && activeFaqs.length > 0 && (
         <section className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
           <div className="text-center space-y-2">
             <h2 className="text-2xl sm:text-3xl font-bold text-white">الأسئلة الشائعة</h2>
@@ -414,6 +445,7 @@ export function HomePage() {
       )}
 
       {/* Contact CTA Section */}
+      {homepageConfig.showContactCtaSection && (
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="bg-[#141414] border border-[#D4AF37]/25 rounded-2xl p-8 sm:p-10 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
           <div className="space-y-2">
@@ -421,10 +453,12 @@ export function HomePage() {
               <Sparkles className="w-4 h-4" />
               <span>استشارة مجانية لاختيار الباقة</span>
             </div>
-            <h2 className="text-2xl font-bold text-white">تحتاج مساعدة في اختيار الاشتراك المناسب؟</h2>
-            <p className="text-sm text-neutral-300 max-w-2xl">
-              تواصل معنا مباشرة عبر نموذج التواصل أو واتساب وسيساعدك فريق MemoStore في ترشيح الخطة الأنسب لاستخدامك.
-            </p>
+            <h2 className="text-2xl font-bold text-white">{homepageConfig.contactCtaTitleAr}</h2>
+            {homepageConfig.contactCtaSubtitleAr && (
+              <p className="text-sm text-neutral-300 max-w-2xl">
+                {homepageConfig.contactCtaSubtitleAr}
+              </p>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-3 shrink-0">
             <button
@@ -447,6 +481,7 @@ export function HomePage() {
           </div>
         </div>
       </section>
+      )}
     </div>
   );
 }

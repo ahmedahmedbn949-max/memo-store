@@ -5,7 +5,7 @@ import { useStore } from '../context/StoreContext';
 import { useSeoMeta } from '../hooks/useSeoMeta';
 
 export function WishlistPage() {
-  const { user, wishlistIds, products, signInWithGoogle, navigate, settings } = useStore();
+  const { user, wishlistIds, products, signInWithGoogle, authBusy, authError, navigate, settings } = useStore();
 
   useSeoMeta({
     title: `المفضلة – ${settings.storeName || 'MemoStore'}`,
@@ -28,11 +28,17 @@ export function WishlistPage() {
           <p className="text-base font-semibold text-white">سجّل الدخول لعرض وحفظ مفضلتك عبر أجهزتك</p>
           <button
             type="button"
+            disabled={authBusy}
             onClick={signInWithGoogle}
-            className="px-6 py-3 bg-[#D4AF37] text-[#0B0B0B] text-sm font-bold rounded-xl cursor-pointer"
+            className="px-6 py-3 bg-[#D4AF37] text-[#0B0B0B] text-sm font-bold rounded-xl disabled:opacity-60 cursor-pointer"
           >
-            تسجيل الدخول بحساب جوجل
+            {authBusy ? 'جاري فتح تسجيل الدخول عبر جوجل...' : 'تسجيل الدخول بحساب جوجل'}
           </button>
+          {authError && (
+            <p role="alert" className="text-xs text-red-400 bg-red-500/10 border border-red-500/25 rounded-xl p-3 leading-relaxed">
+              {authError}
+            </p>
+          )}
         </div>
       ) : savedProducts.length === 0 ? (
         <div className="bg-[#141414] border border-white/10 rounded-2xl p-12 text-center space-y-4">
