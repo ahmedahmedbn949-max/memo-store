@@ -11,6 +11,8 @@ import { CartPage } from './pages/CartPage';
 import { CatalogPage } from './pages/CatalogPage';
 import { CheckoutPage } from './pages/CheckoutPage';
 import { ContactPage } from './pages/ContactPage';
+import { EbookDetailPage } from './pages/EbookDetailPage';
+import { EbooksPage } from './pages/EbooksPage';
 import { FaqPage } from './pages/FaqPage';
 import { HomePage } from './pages/HomePage';
 import { OrderConfirmationPage } from './pages/OrderConfirmationPage';
@@ -28,6 +30,11 @@ function AppRouter() {
 
   if (basePath === '/') {
     content = <HomePage />;
+  } else if (basePath === '/ebooks') {
+    content = <EbooksPage />;
+  } else if (basePath.startsWith('/ebook/')) {
+    const ebookId = decodeURIComponent(basePath.slice('/ebook/'.length));
+    content = <EbookDetailPage ebookId={ebookId} />;
   } else if (basePath === '/products') {
     content = <CatalogPage />;
   } else if (basePath.startsWith('/category/')) {

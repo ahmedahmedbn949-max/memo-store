@@ -432,4 +432,3 @@ export async function seedDefaultPaymentGateways() {
     handleFirestoreError(error, OperationType.WRITE, 'batch-init-gateways');
   }
 }
-

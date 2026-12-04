@@ -1,6 +1,7 @@
 import React from 'react';
-import { Minus, Plus, ShoppingBag, Trash2, X } from 'lucide-react';
+import { BookOpen, Minus, Plus, ShoppingBag, Trash2, X } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
+import { resolveCartItems } from '../lib/cartUtils';
 import { formatEGP } from '../lib/validation';
 import { ResilientImage } from './BrandVisuals';
 
@@ -10,6 +11,7 @@ export function CartDrawer() {
     cartOpen,
     setCartOpen,
     products,
+    ebooks,
     updateCartQuantity,
     removeFromCart,
     appliedCoupon,
@@ -18,14 +20,9 @@ export function CartDrawer() {
 
   if (!cartOpen) return null;
 
-  const items = cart
-    .map((ci) => {
-      const product = products.find((p) => p.id === ci.productId);
-      return product ? { ...ci, product } : null;
-    })
-    .filter((x): x is { productId: string; quantity: number; product: NonNullable<typeof products[number]> } => x !== null);
+  const items = resolveCartItems(cart, products, ebooks);
 
-  const subtotal = items.reduce((sum, item) => sum + item.product.discountedPrice * item.quantity, 0);
+  const subtotal = items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
   let discount = 0;
   if (appliedCoupon && subtotal >= appliedCoupon.minOrderAmount) {
     discount =
@@ -77,18 +74,22 @@ export function CartDrawer() {
               </button>
             </div>
           ) : (
-            items.map(({ product, quantity }) => (
+            items.map((item) => (
               <div
-                key={product.id}
+                key={item.productId}
                 className="flex gap-4 p-3.5 rounded-2xl bg-[#171717] border border-white/10"
               >
-                <div className="w-20 h-16 rounded-xl overflow-hidden shrink-0 bg-[#0B0B0B]">
-                  <ResilientImage
-                    src={product.imageUrl}
-                    alt={product.nameAr}
-                    logoKey={product.logoKey}
-                    className="w-full h-full object-cover"
-                  />
+                <div className="w-20 h-16 rounded-xl overflow-hidden shrink-0 bg-[#0B0B0B] flex items-center justify-center">
+                  {item.kind === 'ebook' && !item.imageUrl ? (
+                    <BookOpen className="w-6 h-6 text-[#D4AF37]/70" />
+                  ) : (
+                    <ResilientImage
+                      src={item.imageUrl}
+                      alt={item.nameAr}
+                      logoKey={item.logoKey}
+                      className="w-full h-full object-cover"
+                    />
+                  )}
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-start justify-between gap-2">
@@ -96,38 +97,38 @@ export function CartDrawer() {
                       type="button"
                       onClick={() => {
                         setCartOpen(false);
-                        navigate(`/product/${product.slug}`);
+                        navigate(item.detailPath);
                       }}
                       className="text-sm font-semibold text-white hover:text-[#D4AF37] text-right truncate cursor-pointer"
                     >
-                      {product.nameAr}
+                      {item.nameAr}
                     </button>
                     <button
                       type="button"
-                      onClick={() => removeFromCart(product.id)}
-                      aria-label={`إزالة ${product.nameAr}`}
+                      onClick={() => removeFromCart(item.productId)}
+                      aria-label={`إزالة ${item.nameAr}`}
                       className="text-neutral-500 hover:text-red-400 transition-colors cursor-pointer shrink-0"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
                   </div>
-                  <p className="text-xs text-neutral-400 mt-0.5">{product.durationLabel}</p>
+                  <p className="text-xs text-neutral-400 mt-0.5">{item.durationLabel}</p>
                   <div className="mt-3 flex items-center justify-between">
                     <div className="inline-flex items-center border border-white/10 rounded-lg bg-[#0B0B0B]">
                       <button
                         type="button"
-                        onClick={() => updateCartQuantity(product.id, quantity - 1)}
+                        onClick={() => updateCartQuantity(item.productId, item.quantity - 1)}
                         aria-label="إنقاص الكمية"
                         className="p-1.5 text-neutral-300 hover:text-white cursor-pointer"
                       >
                         <Minus className="w-3.5 h-3.5" />
                       </button>
                       <span className="px-2.5 text-xs font-mono-num font-semibold text-white">
-                        {quantity}
+                        {item.quantity}
                       </span>
                       <button
                         type="button"
-                        onClick={() => updateCartQuantity(product.id, quantity + 1)}
+                        onClick={() => updateCartQuantity(item.productId, item.quantity + 1)}
                         aria-label="زيادة الكمية"
                         className="p-1.5 text-neutral-300 hover:text-white cursor-pointer"
                       >
@@ -135,7 +136,7 @@ export function CartDrawer() {
                       </button>
                     </div>
                     <span className="text-sm font-bold text-[#D4AF37] tabular-nums">
-                      {formatEGP(product.discountedPrice * quantity)}
+                      {formatEGP(item.unitPrice * item.quantity)}
                     </span>
                   </div>
                 </div>

@@ -1,14 +1,16 @@
 import React, { useState } from 'react';
-import { Minus, Plus, Tag, Trash2 } from 'lucide-react';
+import { BookOpen, Minus, Plus, Tag, Trash2 } from 'lucide-react';
 import { ResilientImage } from '../components/BrandVisuals';
 import { useStore } from '../context/StoreContext';
 import { useSeoMeta } from '../hooks/useSeoMeta';
+import { resolveCartItems } from '../lib/cartUtils';
 import { formatEGP } from '../lib/validation';
 
 export function CartPage() {
   const {
     cart,
     products,
+    ebooks,
     updateCartQuantity,
     removeFromCart,
     appliedCoupon,
@@ -26,14 +28,9 @@ export function CartPage() {
     canonicalPath: '/cart',
   });
 
-  const items = cart
-    .map((ci) => {
-      const product = products.find((p) => p.id === ci.productId);
-      return product ? { ...ci, product } : null;
-    })
-    .filter((x): x is { productId: string; quantity: number; product: NonNullable<typeof products[number]> } => x !== null);
+  const items = resolveCartItems(cart, products, ebooks);
 
-  const subtotal = items.reduce((sum, item) => sum + item.product.discountedPrice * item.quantity, 0);
+  const subtotal = items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
   let discount = 0;
   if (appliedCoupon && subtotal >= appliedCoupon.minOrderAmount) {
     discount =
@@ -67,30 +64,40 @@ export function CartPage() {
             onClick={() => navigate('/products')}
             className="px-6 py-3 bg-[#D4AF37] text-[#0B0B0B] text-sm font-bold rounded-xl cursor-pointer"
           >
-            تصفح الاشتراكات
+            تصفح المنتجات
           </button>
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           <div className="lg:col-span-8 space-y-4">
-            {items.map(({ product, quantity }) => (
+            {items.map((item) => (
               <div
-                key={product.id}
+                key={item.productId}
                 className="bg-[#141414] border border-white/10 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center gap-4"
               >
-                <div className="w-24 h-20 rounded-xl overflow-hidden bg-[#0B0B0B] shrink-0">
-                  <ResilientImage
-                    src={product.imageUrl}
-                    alt={product.nameAr}
-                    logoKey={product.logoKey}
-                    className="w-full h-full object-cover"
-                  />
+                <div className="w-24 h-20 rounded-xl overflow-hidden bg-[#0B0B0B] shrink-0 flex items-center justify-center">
+                  {item.kind === 'ebook' && !item.imageUrl ? (
+                    <BookOpen className="w-7 h-7 text-[#D4AF37]/70" />
+                  ) : (
+                    <ResilientImage
+                      src={item.imageUrl}
+                      alt={item.nameAr}
+                      logoKey={item.logoKey}
+                      className="w-full h-full object-cover"
+                    />
+                  )}
                 </div>
                 <div className="flex-1 min-w-0">
-                  <h2 className="text-base font-bold text-white truncate">{product.nameAr}</h2>
-                  <p className="text-xs text-neutral-400 mt-0.5">{product.durationLabel}</p>
+                  <button
+                    type="button"
+                    onClick={() => navigate(item.detailPath)}
+                    className="text-base font-bold text-white hover:text-[#D4AF37] truncate block text-right cursor-pointer"
+                  >
+                    {item.nameAr}
+                  </button>
+                  <p className="text-xs text-neutral-400 mt-0.5">{item.durationLabel}</p>
                   <p className="text-sm font-bold text-[#D4AF37] mt-1 tabular-nums">
-                    {formatEGP(product.discountedPrice)}
+                    {formatEGP(item.unitPrice)}
                   </p>
                 </div>
 
@@ -98,26 +105,26 @@ export function CartPage() {
                   <div className="inline-flex items-center border border-white/15 rounded-xl bg-[#0B0B0B]">
                     <button
                       type="button"
-                      onClick={() => updateCartQuantity(product.id, quantity - 1)}
+                      onClick={() => updateCartQuantity(item.productId, item.quantity - 1)}
                       className="p-2 text-neutral-300 hover:text-white cursor-pointer"
                     >
                       <Minus className="w-4 h-4" />
                     </button>
-                    <span className="px-3 text-sm font-mono-num font-bold text-white">{quantity}</span>
+                    <span className="px-3 text-sm font-mono-num font-bold text-white">{item.quantity}</span>
                     <button
                       type="button"
-                      onClick={() => updateCartQuantity(product.id, quantity + 1)}
+                      onClick={() => updateCartQuantity(item.productId, item.quantity + 1)}
                       className="p-2 text-neutral-300 hover:text-white cursor-pointer"
                     >
                       <Plus className="w-4 h-4" />
                     </button>
                   </div>
                   <span className="text-sm font-bold text-white tabular-nums min-w-[80px] text-left">
-                    {formatEGP(product.discountedPrice * quantity)}
+                    {formatEGP(item.unitPrice * item.quantity)}
                   </span>
                   <button
                     type="button"
-                    onClick={() => removeFromCart(product.id)}
+                    onClick={() => removeFromCart(item.productId)}
                     aria-label="إزالة"
                     className="p-2 text-neutral-500 hover:text-red-400 transition-colors cursor-pointer"
                   >

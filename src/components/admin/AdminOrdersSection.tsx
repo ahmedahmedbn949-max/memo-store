@@ -93,24 +93,13 @@ export function AdminOrdersSection() {
   });
 
   const handleVerifyPayment = async (order: Order) => {
+    if (!user) return;
     setBusy(true);
     try {
       const batch = writeBatch(db);
       batch.update(doc(db, 'orders', order.id), {
         status: 'payment_verified',
         adminNote: clampStr(adminNote, SCHEMA_LIMITS.ADMIN_NOTE_MAX),
-        updatedAt: serverTimestamp(),
-      });
-
-      const notifId = `notif_${Date.now().toString(36)}`;
-      batch.set(doc(db, 'users', order.userId, 'notifications', notifId), {
-        userId: order.userId,
-        orderId: order.id,
-        orderNumber: order.orderNumber,
-        titleAr: `تم تأكيد الدفع للطلب ${order.orderNumber}`,
-        messageAr: 'تم التحقق من عملية الدفع بنجاح وجاري تجهيز بيانات التفعيل الخاصة بك.',
-        isRead: false,
-        createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
 
@@ -124,6 +113,7 @@ export function AdminOrdersSection() {
         }
       }
 
+      const unlockedEbookTitles: string[] = [];
       for (const item of order.items) {
         const prodSnap = await getDoc(doc(db, 'products', item.productId));
         if (prodSnap.exists()) {
@@ -131,11 +121,45 @@ export function AdminOrdersSection() {
             salesCount: increment(item.quantity),
             updatedAt: serverTimestamp(),
           });
+        } else {
+          const ebookSnap = await getDoc(doc(db, 'ebooks', item.productId));
+          if (ebookSnap.exists()) {
+            const ebookData = ebookSnap.data() as { title?: string };
+            unlockedEbookTitles.push(ebookData.title || item.nameAr);
+            batch.set(doc(db, 'users', order.userId, 'library', item.productId), {
+              ebookId: item.productId,
+              userId: order.userId,
+              orderId: order.id,
+              orderNumber: order.orderNumber,
+              grantedByUid: user.uid,
+              grantedAt: serverTimestamp(),
+            });
+          }
         }
       }
 
+      const notifId = `notif_${Date.now().toString(36)}`;
+      batch.set(doc(db, 'users', order.userId, 'notifications', notifId), {
+        userId: order.userId,
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        titleAr: `تم تأكيد الدفع للطلب ${order.orderNumber}`,
+        messageAr:
+          unlockedEbookTitles.length > 0
+            ? 'تم التحقق من الدفع بنجاح، وأصبح تحميل الكتب الإلكترونية المشتراة متاحاً الآن في صفحة "مكتبتي" بحسابك.'
+            : 'تم التحقق من عملية الدفع بنجاح وجاري تجهيز بيانات التفعيل الخاصة بك.',
+        isRead: false,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
       await batch.commit();
-      showToast(`تم تأكيد الدفع للطلب ${order.orderNumber}`, 'success');
+      showToast(
+        unlockedEbookTitles.length > 0
+          ? `تم تأكيد الدفع وتفعيل تحميل الكتب للطلب ${order.orderNumber}`
+          : `تم تأكيد الدفع للطلب ${order.orderNumber}`,
+        'success'
+      );
       setSelectedOrder((prev) => (prev ? { ...prev, status: 'payment_verified', adminNote } : null));
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `orders/${order.id}`);
@@ -158,35 +182,50 @@ export function AdminOrdersSection() {
     }
 
     setBusy(true);
-    const batch = writeBatch(db);
-    batch.set(doc(db, 'orders', selectedOrder.id, 'delivery', 'credentials'), {
-      orderId: selectedOrder.id,
-      activationTitleAr: title,
-      accountEmailOrKey: keyVal,
-      accountPasswordOrCode: passVal,
-      instructionsAr: instrVal,
-      deliveredByUid: user.uid,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-    batch.update(doc(db, 'orders', selectedOrder.id), {
-      status: 'delivered',
-      adminNote: clampStr(adminNote, SCHEMA_LIMITS.ADMIN_NOTE_MAX),
-      updatedAt: serverTimestamp(),
-    });
-    const notifId = `notif_${Date.now().toString(36)}_del`;
-    batch.set(doc(db, 'users', selectedOrder.userId, 'notifications', notifId), {
-      userId: selectedOrder.userId,
-      orderId: selectedOrder.id,
-      orderNumber: selectedOrder.orderNumber,
-      titleAr: `تم تسليم اشتراكك للطلب ${selectedOrder.orderNumber}`,
-      messageAr: 'بيانات التفعيل متاحة الآن داخل صفحة تتبع الطلب في حسابك.',
-      isRead: false,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-
     try {
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'orders', selectedOrder.id, 'delivery', 'credentials'), {
+        orderId: selectedOrder.id,
+        activationTitleAr: title,
+        accountEmailOrKey: keyVal,
+        accountPasswordOrCode: passVal,
+        instructionsAr: instrVal,
+        deliveredByUid: user.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      batch.update(doc(db, 'orders', selectedOrder.id), {
+        status: 'delivered',
+        adminNote: clampStr(adminNote, SCHEMA_LIMITS.ADMIN_NOTE_MAX),
+        updatedAt: serverTimestamp(),
+      });
+
+      for (const item of selectedOrder.items) {
+        const ebookSnap = await getDoc(doc(db, 'ebooks', item.productId));
+        if (ebookSnap.exists()) {
+          batch.set(doc(db, 'users', selectedOrder.userId, 'library', item.productId), {
+            ebookId: item.productId,
+            userId: selectedOrder.userId,
+            orderId: selectedOrder.id,
+            orderNumber: selectedOrder.orderNumber,
+            grantedByUid: user.uid,
+            grantedAt: serverTimestamp(),
+          });
+        }
+      }
+
+      const notifId = `notif_${Date.now().toString(36)}_del`;
+      batch.set(doc(db, 'users', selectedOrder.userId, 'notifications', notifId), {
+        userId: selectedOrder.userId,
+        orderId: selectedOrder.id,
+        orderNumber: selectedOrder.orderNumber,
+        titleAr: `تم تسليم طلبك ${selectedOrder.orderNumber}`,
+        messageAr: 'بيانات التفعيل والكتب المشتراة متاحة الآن داخل حسابك وصفحة تتبع الطلب.',
+        isRead: false,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
       await batch.commit();
       showToast(`تم تسليم الطلب ${selectedOrder.orderNumber} وإشعار العميل`, 'success');
       setSelectedOrder((prev) => (prev ? { ...prev, status: 'delivered', adminNote } : null));
@@ -362,6 +401,21 @@ export function AdminOrdersSection() {
               >
                 <X className="w-5 h-5" />
               </button>
+            </div>
+
+            {/* Order Items Summary */}
+            <div className="bg-[#0B0B0B] border border-white/10 rounded-xl p-4 space-y-2 text-xs">
+              <span className="font-bold text-neutral-300 block">عناصر الطلب:</span>
+              {selectedOrder.items.map((it, i) => (
+                <div key={i} className="flex items-center justify-between gap-2 text-neutral-300">
+                  <span className="truncate">
+                    {it.nameAr} ({it.durationLabel}) × {it.quantity}
+                  </span>
+                  <span className="font-mono-num text-[#D4AF37] shrink-0">
+                    {formatEGP(it.unitPrice * it.quantity)}
+                  </span>
+                </div>
+              ))}
             </div>
 
             {/* Payment Verification Box */}

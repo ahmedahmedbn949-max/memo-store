@@ -21,3 +21,5 @@
 10. **Client Timestamp Forgery**: Creating `/orders/ord1` with backdated `createdAt`. -> `PERMISSION_DENIED`.
 11. **Unbounded Array Exhaustion**: Creating `/orders/ord1` with 50 items (>10 limit). -> `PERMISSION_DENIED`.
 12. **Terminal State Mutation**: Customer attempting to update an order after `status == 'cancelled'`. -> `PERMISSION_DENIED`.
+13. **Protected E-Book PDF Exfiltration**: Unauthenticated users or signed-in non-buyers reading `/ebooks/{ebookId}/private/file`, `/ebooks/{ebookId}/private/file/chunks/{chunkId}`, or Firebase Storage `ebooks-files/{ebookId}/*`, OR a customer attempting to write `/users/{uid}/library/{ebookId}` directly without admin payment confirmation -> `PERMISSION_DENIED`.
+

@@ -1,0 +1,34 @@
+rules_version = '2';
+
+// Firebase Storage Security Rules for MemoStore E-Books
+// Blocks public access to paid PDF files; allows reads only by admin or buyers
+// with a verified LibraryEntitlement in Firestore.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isRootAdmin() {
+      return isSignedIn() && request.auth.token.email == 'ahmedahmedbn949@gmail.com';
+    }
+
+    function isBuyerOfEbook(ebookId) {
+      return isSignedIn()
+        && firestore.exists(/databases/ai-studio-0b5fe912-ccf6-4701-96a5-35ad35d630f1/documents/users/$(request.auth.uid)/library/$(ebookId));
+    }
+
+    match /ebooks-files/{ebookId}/{fileName} {
+      allow read: if isRootAdmin() || isBuyerOfEbook(ebookId);
+      allow write: if isRootAdmin()
+        && request.resource != null
+        && request.resource.size <= 50 * 1024 * 1024
+        && request.resource.contentType == 'application/pdf';
+      allow delete: if isRootAdmin();
+    }
+  }
+}

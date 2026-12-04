@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
+  BookOpen,
   Image as ImageIcon,
   LayoutGrid,
   Lock,
@@ -17,6 +18,7 @@ import {
 } from 'lucide-react';
 import { collection, doc, getCountFromServer, serverTimestamp, setDoc } from 'firebase/firestore';
 import { AdminCatalogSection } from '../components/admin/AdminCatalogSection';
+import { AdminEbooksSection } from '../components/admin/AdminEbooksSection';
 import { AdminGatewaysSection } from '../components/admin/AdminGatewaysSection';
 import { AdminHomepageSection } from '../components/admin/AdminHomepageSection';
 import { AdminMarketingSection } from '../components/admin/AdminMarketingSection';
@@ -33,6 +35,7 @@ type AdminTab =
   | 'homepage'
   | 'orders'
   | 'catalog'
+  | 'ebooks'
   | 'whatsapp'
   | 'gateways'
   | 'coupons'
@@ -205,6 +208,7 @@ export function AdminDashboardPage() {
     { id: 'homepage', label: 'بانر وإعدادات الرئيسية', icon: ImageIcon },
     { id: 'orders', label: `الطلبات (${orders.length})`, icon: ShoppingBag },
     { id: 'catalog', label: `المنتجات والأسعار (${products.length})`, icon: Package },
+    { id: 'ebooks', label: 'الكتب الإلكترونية', icon: BookOpen },
     { id: 'whatsapp', label: `أرقام الواتساب (${whatsappNumbers.length + 1})`, icon: MessageCircle },
     { id: 'gateways', label: `بوابات الدفع (${paymentGateways.length})`, icon: Wallet },
     { id: 'coupons', label: 'الكوبونات', icon: Tag },
@@ -460,6 +464,7 @@ export function AdminDashboardPage() {
           {tab === 'homepage' && <AdminHomepageSection />}
           {tab === 'orders' && <AdminOrdersSection />}
           {tab === 'catalog' && <AdminCatalogSection />}
+          {tab === 'ebooks' && <AdminEbooksSection />}
           {tab === 'whatsapp' && <AdminWhatsAppSection />}
           {tab === 'gateways' && <AdminGatewaysSection />}
           {tab === 'coupons' && <AdminMarketingSection section="coupons" />}

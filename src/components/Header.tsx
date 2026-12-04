@@ -24,6 +24,7 @@ export function Header() {
 
   const navLinks = [
     { label: 'الرئيسية', path: '/' },
+    { label: 'الكتب الإلكترونية', path: '/ebooks' },
     { label: 'المنتجات', path: '/products' },
     { label: 'تتبع الطلب', path: '/track-order' },
     { label: 'الأسئلة الشائعة', path: '/faq' },
@@ -71,12 +72,14 @@ export function Header() {
           </a>
 
           {/* Zone 2: Concise single-line navigation links */}
-          <nav aria-label="التنقل الرئيسي" className="hidden md:flex items-center gap-3 lg:gap-6 text-xs lg:text-sm font-medium">
+          <nav aria-label="التنقل الرئيسي" className="hidden md:flex items-center gap-5 lg:gap-6 text-sm font-medium">
             {navLinks.map((item) => {
               const active =
                 item.path === '/'
                   ? basePath === '/'
-                  : basePath === item.path || basePath.startsWith(`${item.path}/`);
+                  : item.path === '/ebooks'
+                    ? basePath === '/ebooks' || basePath.startsWith('/ebook/')
+                    : basePath === item.path || basePath.startsWith(`${item.path}/`);
               return (
                 <a
                   key={item.path}

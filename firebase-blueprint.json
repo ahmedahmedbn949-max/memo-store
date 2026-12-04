@@ -343,6 +343,75 @@
         "showWhyUsSection", "showReviewsSection", "showFaqsSection", "showContactCtaSection",
         "contactCtaTitleAr", "contactCtaSubtitleAr", "updatedAt"
       ]
+    },
+    "Ebook": {
+      "title": "Ebook",
+      "description": "Standalone E-Book catalog metadata (PDF stored separately in protected storage/private subcollection).",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "description": { "type": "string", "minLength": 2, "maxLength": 4000 },
+        "author": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "category": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "price": { "type": "number" },
+        "discountPrice": { "type": "number" },
+        "coverImageUrl": { "type": "string", "minLength": 0, "maxLength": 300000 },
+        "isPublished": { "type": "boolean" },
+        "hasPdf": { "type": "boolean" },
+        "pdfFileName": { "type": "string", "minLength": 0, "maxLength": 160 },
+        "pdfFileSizeBytes": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title", "description", "author", "category", "price", "discountPrice",
+        "coverImageUrl", "isPublished", "hasPdf", "pdfFileName",
+        "pdfFileSizeBytes", "createdAt", "updatedAt"
+      ]
+    },
+    "EbookPrivateFile": {
+      "title": "EbookPrivateFile",
+      "description": "Protected E-Book PDF storage pointer readable only by admin and verified buyers.",
+      "type": "object",
+      "properties": {
+        "ebookId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storageBackend": { "type": "string", "enum": ["firebase_storage", "firestore_vault"] },
+        "storagePath": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "mimeType": { "type": "string", "enum": ["application/pdf"] },
+        "fileSizeBytes": { "type": "number" },
+        "chunkCount": { "type": "number" },
+        "uploadedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ebookId", "storageBackend", "storagePath", "fileName", "mimeType", "fileSizeBytes", "chunkCount", "uploadedByUid", "createdAt", "updatedAt"]
+    },
+    "EbookFileChunk": {
+      "title": "EbookFileChunk",
+      "description": "Protected chunked PDF data when stored in Firestore Private Vault.",
+      "type": "object",
+      "properties": {
+        "ebookId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "chunkIndex": { "type": "number" },
+        "dataBase64": { "type": "string", "minLength": 1, "maxLength": 750000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ebookId", "chunkIndex", "dataBase64", "updatedAt"]
+    },
+    "LibraryEntitlement": {
+      "title": "LibraryEntitlement",
+      "description": "Purchased E-Book entitlement granted to buyer upon admin payment verification.",
+      "type": "object",
+      "properties": {
+        "ebookId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "orderNumber": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "grantedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ebookId", "userId", "orderId", "orderNumber", "grantedByUid", "grantedAt"]
     }
   },
   "firestore": {
@@ -358,6 +427,18 @@
       "schema": { "$ref": "#/entities/Product" },
       "description": "Digital subscriptions and services catalog."
     },
+    "/ebooks/{ebookId}": {
+      "schema": { "$ref": "#/entities/Ebook" },
+      "description": "Standalone E-Books catalog collection."
+    },
+    "/ebooks/{ebookId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/EbookPrivateFile" },
+      "description": "Protected E-Book PDF storage pointers restricted to admins and verified buyers."
+    },
+    "/ebooks/{ebookId}/private/{docId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/EbookFileChunk" },
+      "description": "Protected E-Book PDF chunks restricted to admins and verified buyers."
+    },
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Private customer profile records."
@@ -365,6 +446,10 @@
     "/users/{userId}/wishlist/{productId}": {
       "schema": { "$ref": "#/entities/WishlistItem" },
       "description": "Customer wishlist items."
+    },
+    "/users/{userId}/library/{ebookId}": {
+      "schema": { "$ref": "#/entities/LibraryEntitlement" },
+      "description": "Purchased E-Book entitlements granted only by admins after payment verification."
     },
     "/users/{userId}/notifications/{notificationId}": {
       "schema": { "$ref": "#/entities/UserNotification" },

@@ -38,8 +38,10 @@ import type {
   CartItem,
   Category,
   Coupon,
+  Ebook,
   FaqItem,
   HomepageConfig,
+  LibraryEntitlement,
   Order,
   PaymentGateway,
   Product,
@@ -109,6 +111,7 @@ interface StoreContextValue {
   userProfile: UserProfile | null;
   categories: Category[];
   products: Product[];
+  ebooks: Ebook[];
   banners: Banner[];
   faqs: FaqItem[];
   reviews: Review[];
@@ -116,6 +119,8 @@ interface StoreContextValue {
   whatsappNumbers: WhatsAppNumberItem[];
   orders: Order[];
   wishlistIds: string[];
+  libraryItems: LibraryEntitlement[];
+  libraryEbookIds: string[];
   notifications: UserNotification[];
   settings: StoreSettings;
   homepageConfig: HomepageConfig;
@@ -155,6 +160,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const [categories, setCategories] = useState<Category[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  const [ebooks, setEbooks] = useState<Ebook[]>([]);
   const [banners, setBanners] = useState<Banner[]>([]);
   const [faqs, setFaqs] = useState<FaqItem[]>([]);
   const [reviews, setReviews] = useState<Review[]>([]);
@@ -162,6 +168,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [whatsappNumbers, setWhatsappNumbers] = useState<WhatsAppNumberItem[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [wishlistIds, setWishlistIds] = useState<string[]>([]);
+  const [libraryItems, setLibraryItems] = useState<LibraryEntitlement[]>([]);
   const [notifications, setNotifications] = useState<UserNotification[]>([]);
   const [settings, setSettings] = useState<StoreSettings>(DEFAULT_SETTINGS);
   const [homepageConfig, setHomepageConfig] = useState<HomepageConfig>(DEFAULT_HOMEPAGE_CONFIG);
@@ -274,6 +281,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (!firebaseUser) {
         setUserProfile(null);
         setWishlistIds([]);
+        setLibraryItems([]);
         setNotifications([]);
         setOrders([]);
         return;
@@ -403,9 +411,25 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }
     );
 
+    const unsubEbooks = onSnapshot(
+      query(collection(db, 'ebooks'), where('isPublished', '==', true)),
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ ...(d.data() as Omit<Ebook, 'id'>), id: d.id }))
+          .sort((a, b) => {
+            const ta = (a.createdAt as { toMillis?: () => number })?.toMillis?.() ?? 0;
+            const tb = (b.createdAt as { toMillis?: () => number })?.toMillis?.() ?? 0;
+            return tb - ta;
+          });
+        setEbooks(list);
+      },
+      (err) => logFirestoreError(err, OperationType.LIST, 'ebooks')
+    );
+
     return () => {
       unsubCats();
       unsubProds();
+      unsubEbooks();
       unsubBanners();
       unsubFaqs();
       unsubGateways();
@@ -481,9 +505,25 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       (err) => handleFirestoreError(err, OperationType.LIST, 'orders')
     );
 
+    const unsubLibrary = onSnapshot(
+      collection(db, 'users', user.uid, 'library'),
+      (snap) => {
+        const list = snap.docs
+          .map((d) => d.data() as LibraryEntitlement)
+          .sort((a, b) => {
+            const ta = (a.grantedAt as { toMillis?: () => number })?.toMillis?.() ?? 0;
+            const tb = (b.grantedAt as { toMillis?: () => number })?.toMillis?.() ?? 0;
+            return tb - ta;
+          });
+        setLibraryItems(list);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, `users/${user.uid}/library`)
+    );
+
     return () => {
       unsubProfile();
       unsubWishlist();
+      unsubLibrary();
       unsubNotifs();
       unsubOrders();
     };
@@ -552,10 +592,25 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const addToCart = useCallback(
     (productId: string, quantity = 1, openDrawer = true) => {
       const product = products.find((p) => p.id === productId);
-      if (!product || !product.inStock || product.stockCount <= 0) {
+      const ebook = !product ? ebooks.find((b) => b.id === productId && b.isPublished) : null;
+
+      if (!product && !ebook) {
         showToast('هذا المنتج غير متوفر حالياً', 'error');
         return;
       }
+
+      if (product && (!product.inStock || product.stockCount <= 0)) {
+        showToast('هذا المنتج غير متوفر حالياً', 'error');
+        return;
+      }
+
+      const itemTitle = product ? product.nameAr : ebook!.title;
+      const itemPrice = product
+        ? product.discountedPrice
+        : typeof ebook!.discountPrice === 'number'
+        ? ebook!.discountPrice
+        : ebook!.price;
+
       setCart((prev) => {
         const existing = prev.find((i) => i.productId === productId);
         if (existing) {
@@ -570,13 +625,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       });
       trackConversionEvent('add_to_cart', {
         currency: 'EGP',
-        value: product.discountedPrice * quantity,
-        item_name: product.nameEn,
+        value: itemPrice * quantity,
+        item_name: itemTitle,
       });
-      showToast(`تمت إضافة "${product.nameAr}" إلى السلة`, 'success');
+      showToast(`تمت إضافة "${itemTitle}" إلى السلة`, 'success');
       if (openDrawer) setCartOpen(true);
     },
-    [products, showToast]
+    [products, ebooks, showToast]
   );
 
   const removeFromCart = useCallback((productId: string) => {
@@ -692,6 +747,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [user]
   );
 
+  const libraryEbookIds = useMemo(
+    () => libraryItems.map((item) => item.ebookId),
+    [libraryItems]
+  );
+
   const value: StoreContextValue = {
     user,
     authReady,
@@ -702,6 +762,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     userProfile,
     categories,
     products,
+    ebooks,
     banners,
     faqs,
     reviews,
@@ -709,6 +770,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     whatsappNumbers,
     orders,
     wishlistIds,
+    libraryItems,
+    libraryEbookIds,
     notifications,
     settings,
     homepageConfig,

@@ -284,5 +284,58 @@ export interface HomepageConfig {
   updatedAt?: unknown;
 }
 
+export const EBOOK_LIMITS = {
+  PDF_STORAGE_MAX_BYTES: 50 * 1024 * 1024, // 50 MB via Firebase Storage
+  PDF_VAULT_MAX_BYTES: 8 * 1024 * 1024, // 8 MB via Protected Firestore Vault fallback
+  VAULT_CHUNK_CHAR_SIZE: 560000, // ~560KB base64 chars per Firestore document (well below 1MB)
+} as const;
+
+export interface Ebook {
+  id: string;
+  title: string;
+  description: string;
+  author: string;
+  category: string;
+  price: number;
+  discountPrice: number;
+  coverImageUrl: string;
+  isPublished: boolean;
+  hasPdf: boolean;
+  pdfFileName: string;
+  pdfFileSizeBytes: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type EbookStorageBackend = 'firebase_storage' | 'firestore_vault';
+
+export interface EbookPrivateFile {
+  ebookId: string;
+  storageBackend: EbookStorageBackend;
+  storagePath: string;
+  fileName: string;
+  mimeType: 'application/pdf';
+  fileSizeBytes: number;
+  chunkCount: number;
+  uploadedByUid: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface EbookFileChunk {
+  ebookId: string;
+  chunkIndex: number;
+  dataBase64: string;
+  updatedAt?: unknown;
+}
+
+export interface LibraryEntitlement {
+  ebookId: string;
+  userId: string;
+  orderId: string;
+  orderNumber: string;
+  grantedByUid: string;
+  grantedAt?: unknown;
+}
 
 

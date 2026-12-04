@@ -5,6 +5,7 @@ import { useStore } from '../context/StoreContext';
 import { useSeoMeta } from '../hooks/useSeoMeta';
 import { db, getArabicFirestoreErrorMessage, logFirestoreError, OperationType } from '../firebase';
 import { trackConversionEvent } from '../lib/analytics';
+import { resolveCartItems } from '../lib/cartUtils';
 import { compressImageToDataUrl } from '../lib/imageUtils';
 import {
   clampStr,
@@ -21,6 +22,7 @@ export function CheckoutPage() {
     userProfile,
     cart,
     products,
+    ebooks,
     appliedCoupon,
     applyCouponCode,
     removeCoupon,
@@ -110,15 +112,10 @@ export function CheckoutPage() {
     }
   }, [user, userProfile]);
 
-  const items = cart
-    .map((ci) => {
-      const product = products.find((p) => p.id === ci.productId);
-      return product ? { ...ci, product } : null;
-    })
-    .filter((x): x is { productId: string; quantity: number; product: NonNullable<typeof products[number]> } => x !== null);
+  const items = resolveCartItems(cart, products, ebooks);
 
   const subtotal = items.reduce(
-    (sum, i) => sum + Math.round(i.product.discountedPrice) * i.quantity,
+    (sum, i) => sum + Math.round(i.unitPrice) * i.quantity,
     0
   );
   let discountAmount = 0;
@@ -249,10 +246,10 @@ export function CheckoutPage() {
       customerEmail: cleanEmail,
       customerPhone: cleanPhone,
       items: items.slice(0, SCHEMA_LIMITS.ORDER_ITEMS_MAX).map((i) => ({
-        productId: i.product.id,
-        nameAr: clampStr(i.product.nameAr || 'منتج رقمي', SCHEMA_LIMITS.NAME_MAX),
-        durationLabel: clampStr(i.product.durationLabel || 'اشتراك', 60),
-        unitPrice: Math.max(0, Math.round(i.product.discountedPrice)),
+        productId: i.productId,
+        nameAr: clampStr(i.nameAr || 'منتج رقمي', SCHEMA_LIMITS.NAME_MAX),
+        durationLabel: clampStr(i.durationLabel || 'اشتراك', 60),
+        unitPrice: Math.max(0, Math.round(i.unitPrice)),
         quantity: Math.max(1, Math.min(50, Math.round(i.quantity))),
       })),
       subtotal,
@@ -504,16 +501,16 @@ export function CheckoutPage() {
           <h2 className="text-lg font-bold text-white">ملخص الفاتورة</h2>
 
           <div className="space-y-3 max-h-64 overflow-y-auto pl-1">
-            {items.map(({ product, quantity }) => (
-              <div key={product.id} className="flex items-center justify-between gap-3 text-sm">
+            {items.map((item) => (
+              <div key={item.productId} className="flex items-center justify-between gap-3 text-sm">
                 <div className="min-w-0">
-                  <p className="text-white font-medium truncate">{product.nameAr}</p>
+                  <p className="text-white font-medium truncate">{item.nameAr}</p>
                   <p className="text-xs text-neutral-400">
-                    {product.durationLabel} × {quantity}
+                    {item.durationLabel} × {item.quantity}
                   </p>
                 </div>
                 <span className="text-[#D4AF37] font-semibold tabular-nums shrink-0">
-                  {formatEGP(product.discountedPrice * quantity)}
+                  {formatEGP(item.unitPrice * item.quantity)}
                 </span>
               </div>
             ))}

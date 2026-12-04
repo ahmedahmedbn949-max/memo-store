@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { Bell, Heart, LogOut, Package, ShieldCheck, User } from 'lucide-react';
+import { Bell, BookOpen, Download, Heart, LogOut, Package, ShieldCheck, User } from 'lucide-react';
 import { doc, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { ProductCard } from '../components/ProductCard';
 import { useStore } from '../context/StoreContext';
 import { useSeoMeta } from '../hooks/useSeoMeta';
 import { db, handleFirestoreError, OperationType } from '../firebase';
+import { downloadEbookPdf } from '../lib/ebookStorage';
 import { clampStr, formatEGP, formatTimestampAr, isValidEgyptPhone } from '../lib/validation';
 import { SCHEMA_LIMITS } from '../types';
 
@@ -16,25 +17,49 @@ export function AccountPage() {
     orders,
     wishlistIds,
     products,
+    ebooks,
+    libraryItems,
     notifications,
     markNotificationRead,
     signInWithGoogle,
     authBusy,
     authError,
     logout,
+    currentPath,
     navigate,
     showToast,
     settings,
   } = useStore();
 
-  const [tab, setTab] = useState<'profile' | 'orders' | 'notifications' | 'wishlist'>('profile');
+  const [tab, setTab] = useState<'profile' | 'orders' | 'library' | 'notifications' | 'wishlist'>(() => {
+    const qTab = new URLSearchParams(currentPath.split('?')[1] || '').get('tab');
+    if (qTab === 'library' || qTab === 'orders' || qTab === 'notifications' || qTab === 'wishlist') {
+      return qTab;
+    }
+    return 'profile';
+  });
   const [displayName, setDisplayName] = useState('');
   const [phone, setPhone] = useState('');
   const [saving, setSaving] = useState(false);
+  const [downloadingEbookId, setDownloadingEbookId] = useState<string | null>(null);
+  const [downloadProgress, setDownloadProgress] = useState(0);
+
+  useEffect(() => {
+    const qTab = new URLSearchParams(currentPath.split('?')[1] || '').get('tab');
+    if (
+      qTab === 'library' ||
+      qTab === 'orders' ||
+      qTab === 'notifications' ||
+      qTab === 'wishlist' ||
+      qTab === 'profile'
+    ) {
+      setTab(qTab);
+    }
+  }, [currentPath]);
 
   useSeoMeta({
     title: `حسابي – ${settings.storeName || 'MemoStore'}`,
-    description: 'إدارة حسابك الشخصي، سجل الطلبات، الإشعارات وقائمة المفضلة.',
+    description: 'إدارة حسابك الشخصي، سجل الطلبات، مكتبة الكتب الإلكترونية، الإشعارات وقائمة المفضلة.',
     canonicalPath: '/account',
   });
 
@@ -114,7 +139,7 @@ export function AccountPage() {
           <h1 className="text-2xl sm:text-3xl font-bold text-white">مرحباً، {userProfile?.displayName || user.displayName}</h1>
           <p className="text-xs text-neutral-400 mt-1" dir="ltr">{user.email}</p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           {isAdmin && (
             <button
               type="button"
@@ -141,6 +166,7 @@ export function AccountPage() {
         {[
           { id: 'profile' as const, label: 'الملف الشخصي', icon: User },
           { id: 'orders' as const, label: `سجل الطلبات (${orders.length})`, icon: Package },
+          { id: 'library' as const, label: `مكتبتي (${libraryItems.length})`, icon: BookOpen },
           { id: 'notifications' as const, label: `الإشعارات (${unreadCount})`, icon: Bell },
           { id: 'wishlist' as const, label: `المفضلة (${wishlistProducts.length})`, icon: Heart },
         ].map((item) => {
@@ -231,6 +257,139 @@ export function AccountPage() {
                 </div>
               </div>
             ))
+          )}
+        </div>
+      )}
+
+      {/* My Library Tab (Purchased E-Books Only After Verified Payment) */}
+      {tab === 'library' && (
+        <div className="space-y-4">
+          {libraryItems.length === 0 ? (
+            <div className="bg-[#141414] border border-white/10 rounded-2xl p-10 text-center space-y-4">
+              <BookOpen className="w-10 h-10 text-[#D4AF37]/60 mx-auto" />
+              <div className="space-y-1">
+                <p className="text-base font-semibold text-white">مكتبتك فارغة حالياً</p>
+                <p className="text-sm text-neutral-400">
+                  تظهر الكتب الإلكترونية هنا وتُفتح روابط تحميلها الآمنة تلقائياً فور تأكيد الإدارة للدفع.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate('/ebooks')}
+                className="px-6 py-2.5 bg-[#D4AF37] text-[#0B0B0B] text-xs font-bold rounded-xl hover:bg-[#E5C158] transition-colors cursor-pointer"
+              >
+                تصفح الكتب الإلكترونية
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {libraryItems.map((ent) => {
+                const book = ebooks.find((b) => b.id === ent.ebookId) || null;
+                const matchedOrder = orders.find((o) => o.id === ent.orderId);
+                const orderedItem = matchedOrder?.items.find((i) => i.productId === ent.ebookId);
+                const title = book?.title || orderedItem?.nameAr || 'كتاب إلكتروني';
+                const author = book?.author || '';
+                const category = book?.category || 'كتاب إلكتروني';
+                const isBusy = downloadingEbookId === ent.ebookId;
+                const canClickDownload = book ? book.hasPdf : true;
+
+                const handleLibraryDownload = async () => {
+                  setDownloadingEbookId(ent.ebookId);
+                  setDownloadProgress(5);
+                  try {
+                    await downloadEbookPdf(
+                      ent.ebookId,
+                      book?.pdfFileName || `${ent.ebookId}.pdf`,
+                      setDownloadProgress
+                    );
+                    showToast(`تم تنزيل "${title}" بنجاح`, 'success');
+                  } catch (err) {
+                    showToast(
+                      err instanceof Error ? err.message : 'تعذر تحميل الكتاب حالياً',
+                      'error'
+                    );
+                  } finally {
+                    setDownloadingEbookId(null);
+                    setDownloadProgress(0);
+                  }
+                };
+
+                return (
+                  <article
+                    key={ent.ebookId}
+                    className="bg-[#141414] border border-white/10 rounded-2xl overflow-hidden flex flex-col"
+                  >
+                    <div
+                      onClick={() => book && navigate(`/ebook/${book.id}`)}
+                      className={`aspect-[4/3] bg-[#0B0B0B] flex items-center justify-center overflow-hidden ${
+                        book ? 'cursor-pointer' : ''
+                      }`}
+                    >
+                      {book?.coverImageUrl ? (
+                        <img
+                          src={book.coverImageUrl}
+                          alt={title}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <BookOpen className="w-12 h-12 text-[#D4AF37]/60" />
+                      )}
+                    </div>
+                    <div className="p-5 flex-1 flex flex-col space-y-3">
+                      <div className="flex items-center justify-between gap-2 text-xs text-neutral-400">
+                        <span className="truncate text-[#D4AF37] font-semibold">{category}</span>
+                        <span className="font-mono-num shrink-0" dir="ltr">
+                          {ent.orderNumber}
+                        </span>
+                      </div>
+                      <h3 className="text-base font-bold text-white line-clamp-1">{title}</h3>
+                      {author && <p className="text-xs text-neutral-400">المؤلف: {author}</p>}
+                      <p className="text-[11px] text-neutral-500">
+                        تاريخ التفعيل: {formatTimestampAr(ent.grantedAt)}
+                      </p>
+
+                      {isBusy && downloadProgress > 0 && (
+                        <div className="space-y-1">
+                          <div className="h-1.5 bg-[#0B0B0B] rounded-full overflow-hidden">
+                            <div
+                              className="h-full bg-[#D4AF37] transition-all duration-200"
+                              style={{ width: `${downloadProgress}%` }}
+                            />
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="pt-2 mt-auto flex gap-2">
+                        <button
+                          type="button"
+                          disabled={isBusy || !canClickDownload}
+                          onClick={handleLibraryDownload}
+                          className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#D4AF37] text-[#0B0B0B] text-xs font-bold rounded-xl hover:bg-[#E5C158] transition-colors disabled:opacity-50 cursor-pointer"
+                        >
+                          <Download className="w-4 h-4 shrink-0" />
+                          <span>
+                            {!canClickDownload
+                              ? 'ملف PDF قيد الإضافة'
+                              : isBusy
+                              ? 'جاري التحميل...'
+                              : 'تحميل الكتاب PDF'}
+                          </span>
+                        </button>
+                        {book && (
+                          <button
+                            type="button"
+                            onClick={() => navigate(`/ebook/${book.id}`)}
+                            className="px-3.5 py-2.5 border border-white/15 text-neutral-200 text-xs font-semibold rounded-xl hover:border-[#D4AF37]/50 hover:text-[#D4AF37] transition-colors cursor-pointer"
+                          >
+                            عرض
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
           )}
         </div>
       )}
