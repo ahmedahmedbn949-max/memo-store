@@ -1,5 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
   Check,
   Eye,
   EyeOff,
@@ -19,8 +21,13 @@ import { DEFAULT_HOMEPAGE_CONFIG, useStore } from '../../context/StoreContext';
 import { db, handleFirestoreError, OperationType } from '../../firebase';
 import { compressImageToDataUrl } from '../../lib/imageUtils';
 import { HERO_IMAGE_PATH } from '../../lib/seedData';
-import { clampStr, sanitizeImageSrc } from '../../lib/validation';
-import type { Banner, HomepageConfig } from '../../types';
+import {
+  clampStr,
+  DEFAULT_HOMEPAGE_SECTION_ORDER,
+  HOMEPAGE_SECTION_META,
+  sanitizeImageSrc,
+} from '../../lib/validation';
+import type { Banner, HomepageConfig, HomepageSectionKey } from '../../types';
 import { SCHEMA_LIMITS } from '../../types';
 
 export function AdminHomepageSection() {
@@ -45,6 +52,35 @@ export function AdminHomepageSection() {
   useEffect(() => {
     setForm(homepageConfig);
   }, [homepageConfig]);
+
+  const normalizedSectionOrder = useMemo<HomepageSectionKey[]>(() => {
+    const raw = Array.isArray(form.sectionOrder) ? form.sectionOrder : [];
+    const valid = new Set<HomepageSectionKey>(DEFAULT_HOMEPAGE_SECTION_ORDER);
+    const seen = new Set<HomepageSectionKey>();
+    const out: HomepageSectionKey[] = [];
+    for (const k of raw) {
+      if (valid.has(k) && !seen.has(k)) {
+        seen.add(k);
+        out.push(k);
+      }
+    }
+    for (const k of DEFAULT_HOMEPAGE_SECTION_ORDER) {
+      if (!seen.has(k)) {
+        seen.add(k);
+        out.push(k);
+      }
+    }
+    return out;
+  }, [form.sectionOrder]);
+
+  const moveSectionOrder = (idx: number, direction: -1 | 1) => {
+    const targetIdx = idx + direction;
+    if (targetIdx < 0 || targetIdx >= normalizedSectionOrder.length) return;
+    const next = [...normalizedSectionOrder];
+    const [picked] = next.splice(idx, 1);
+    next.splice(targetIdx, 0, picked);
+    setForm((prev) => ({ ...prev, sectionOrder: next }));
+  };
 
   const handleUploadHeroImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -125,6 +161,11 @@ export function AdminHomepageSection() {
         showProductsSection: Boolean(form.showProductsSection),
         productsTitleAr,
         productsSubtitleAr: clampStr(form.productsSubtitleAr, 240),
+        showBestSellersSection: form.showBestSellersSection !== false,
+        showNewestSection: form.showNewestSection !== false,
+        showOffersSection: form.showOffersSection !== false,
+        showEbooksSection: form.showEbooksSection !== false,
+        sectionOrder: normalizedSectionOrder,
         showWhyUsSection: Boolean(form.showWhyUsSection),
         showReviewsSection: Boolean(form.showReviewsSection),
         showFaqsSection: Boolean(form.showFaqsSection),
@@ -482,26 +523,87 @@ export function AdminHomepageSection() {
               [
                 { key: 'showHeroSection', label: 'البانر الرئيسي (Hero)' },
                 { key: 'showPromoBanners', label: 'البانرات الترويجية' },
-                { key: 'showCategoriesSection', label: 'قسم التصنيفات' },
-                { key: 'showProductsSection', label: 'قسم مختارات المنتجات' },
+                { key: 'showCategoriesSection', label: 'أقسام المتجر (8 أقسام)' },
+                { key: 'showBestSellersSection', label: 'الأكثر مبيعاً' },
+                { key: 'showNewestSection', label: 'أحدث المنتجات' },
+                { key: 'showOffersSection', label: 'العروض والخصومات' },
+                { key: 'showEbooksSection', label: 'الكتب الإلكترونية المميزة' },
+                { key: 'showProductsSection', label: 'قسم المنتجات العام' },
                 { key: 'showWhyUsSection', label: 'لماذا تختار MemoStore؟' },
                 { key: 'showReviewsSection', label: 'آراء العملاء' },
                 { key: 'showFaqsSection', label: 'الأسئلة الشائعة' },
                 { key: 'showContactCtaSection', label: 'صندوق التواصل السفلي' },
               ] as const
-            ).map((item) => (
-              <label
-                key={item.key}
-                className="flex items-center justify-between gap-2 px-3.5 py-2.5 bg-[#0B0B0B] border border-white/10 rounded-xl text-neutral-200 cursor-pointer hover:border-[#D4AF37]/40 transition-colors"
-              >
-                <span>{item.label}</span>
-                <input
-                  type="checkbox"
-                  checked={Boolean(form[item.key])}
-                  onChange={(e) => setForm({ ...form, [item.key]: e.target.checked })}
-                />
-              </label>
-            ))}
+            ).map((item) => {
+              const checked =
+                item.key === 'showBestSellersSection' ||
+                item.key === 'showNewestSection' ||
+                item.key === 'showOffersSection' ||
+                item.key === 'showEbooksSection'
+                  ? form[item.key] !== false
+                  : Boolean(form[item.key]);
+              return (
+                <label
+                  key={item.key}
+                  className="flex items-center justify-between gap-2 px-3.5 py-2.5 bg-[#0B0B0B] border border-white/10 rounded-xl text-neutral-200 cursor-pointer hover:border-[#D4AF37]/40 transition-colors"
+                >
+                  <span>{item.label}</span>
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={(e) => setForm({ ...form, [item.key]: e.target.checked })}
+                  />
+                </label>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Section Ordering */}
+        <div className="border-t border-white/10 pt-5 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-[#D4AF37]">ترتيب أقسام الصفحة الرئيسية</h3>
+            <span className="text-[11px] text-neutral-400">اضغط الأسهم لتقديم أو تأخير أي قسم</span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+            {normalizedSectionOrder.map((key, idx) => {
+              const meta = HOMEPAGE_SECTION_META.find((m) => m.key === key);
+              return (
+                <div
+                  key={key}
+                  className="flex items-center justify-between gap-3 px-3.5 py-2.5 bg-[#0B0B0B] border border-white/10 rounded-xl"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-6 h-6 rounded-lg bg-[#141414] border border-white/10 text-[#D4AF37] font-mono-num font-bold flex items-center justify-center shrink-0">
+                      {idx + 1}
+                    </span>
+                    <span className="text-white font-semibold truncate">
+                      {meta?.labelAr || key}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      disabled={idx === 0}
+                      onClick={() => moveSectionOrder(idx, -1)}
+                      aria-label="تحريك للأعلى"
+                      className="p-1.5 border border-white/10 rounded-lg text-neutral-300 hover:text-[#D4AF37] disabled:opacity-30 cursor-pointer"
+                    >
+                      <ArrowUp className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={idx === normalizedSectionOrder.length - 1}
+                      onClick={() => moveSectionOrder(idx, 1)}
+                      aria-label="تحريك للأسفل"
+                      className="p-1.5 border border-white/10 rounded-lg text-neutral-300 hover:text-[#D4AF37] disabled:opacity-30 cursor-pointer"
+                    >
+                      <ArrowDown className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
 

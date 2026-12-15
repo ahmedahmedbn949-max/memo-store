@@ -31,18 +31,10 @@ import {
   uploadEbookPdf,
 } from '../../lib/ebookStorage';
 import { compressImageToDataUrl } from '../../lib/imageUtils';
-import { clampStr, formatEGP, toSlug } from '../../lib/validation';
+import { clampStr, EBOOK_CATEGORIES_LIST, formatEGP, toSlug } from '../../lib/validation';
 import { EBOOK_LIMITS, SCHEMA_LIMITS, type Ebook } from '../../types';
 
-const PRESET_EBOOK_CATEGORIES = [
-  'التسويق الإلكتروني',
-  'الذكاء الاصطناعي',
-  'الربح من الإنترنت',
-  'التجارة الإلكترونية',
-  'تطوير الذات',
-  'إدارة الأعمال',
-  'البرمجة والتقنية',
-] as const;
+const PRESET_EBOOK_CATEGORIES = EBOOK_CATEGORIES_LIST;
 
 function formatFileSize(bytes: number): string {
   if (!bytes || bytes <= 0) return '—';
@@ -65,6 +57,7 @@ export function AdminEbooksSection() {
   const [author, setAuthor] = useState('');
   const [categorySelect, setCategorySelect] = useState<string>(PRESET_EBOOK_CATEGORIES[0]);
   const [customCategory, setCustomCategory] = useState('');
+  const [pageCount, setPageCount] = useState('');
   const [price, setPrice] = useState('190');
   const [discountPrice, setDiscountPrice] = useState('');
   const [coverImageUrl, setCoverImageUrl] = useState('');
@@ -113,6 +106,7 @@ export function AdminEbooksSection() {
     setAuthor('');
     setCategorySelect(PRESET_EBOOK_CATEGORIES[0]);
     setCustomCategory('');
+    setPageCount('');
     setPrice('190');
     setDiscountPrice('');
     setCoverImageUrl('');
@@ -127,7 +121,7 @@ export function AdminEbooksSection() {
     setTitle(book.title);
     setDescription(book.description);
     setAuthor(book.author);
-    const isPreset = (PRESET_EBOOK_CATEGORIES as readonly string[]).includes(book.category);
+    const isPreset = PRESET_EBOOK_CATEGORIES.includes(book.category);
     if (isPreset) {
       setCategorySelect(book.category);
       setCustomCategory('');
@@ -135,6 +129,7 @@ export function AdminEbooksSection() {
       setCategorySelect('__custom__');
       setCustomCategory(book.category);
     }
+    setPageCount(typeof book.pageCount === 'number' && book.pageCount > 0 ? String(book.pageCount) : '');
     setPrice(String(book.price));
     setDiscountPrice(
       typeof book.discountPrice === 'number' && book.discountPrice < book.price
@@ -174,6 +169,10 @@ export function AdminEbooksSection() {
     const trimmedDiscount = discountPrice.trim();
     const parsedDiscount =
       trimmedDiscount === '' ? numericPrice : Math.max(0, Number(trimmedDiscount) || 0);
+    const parsedPageCount =
+      pageCount.trim() === ''
+        ? 0
+        : Math.min(10000, Math.max(0, Math.round(Number(pageCount) || 0)));
 
     if (cleanTitle.length < 2) {
       showToast('يجب أن يكون اسم الكتاب حرفين على الأقل', 'error');
@@ -223,6 +222,7 @@ export function AdminEbooksSection() {
       description: cleanDescription,
       author: cleanAuthor,
       category: resolvedCategory,
+      pageCount: parsedPageCount,
       price: numericPrice,
       discountPrice: parsedDiscount,
       coverImageUrl: clampStr(coverImageUrl, SCHEMA_LIMITS.IMAGE_URL_MAX),
@@ -444,6 +444,9 @@ export function AdminEbooksSection() {
                             </span>
                             <span className="text-xs text-neutral-400 block truncate">
                               {book.author}
+                              {typeof book.pageCount === 'number' && book.pageCount > 0
+                                ? ` · ${book.pageCount} صفحة`
+                                : ''}
                             </span>
                           </div>
                         </div>
@@ -637,7 +640,20 @@ export function AdminEbooksSection() {
                 />
               </div>
 
-              <div className={categorySelect === '__custom__' ? 'space-y-1' : 'sm:col-span-2 space-y-1'}>
+              <div className="space-y-1">
+                <label className="text-xs text-neutral-400">عدد الصفحات (اختياري)</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={10000}
+                  value={pageCount}
+                  onChange={(e) => setPageCount(e.target.value)}
+                  placeholder="مثال: 145"
+                  className="w-full bg-[#0B0B0B] border border-white/15 rounded-xl px-3 py-2 text-white font-mono-num"
+                />
+              </div>
+
+              <div className="space-y-1">
                 <label className="text-xs text-neutral-400">التصنيف *</label>
                 <select
                   value={categorySelect}
@@ -654,7 +670,7 @@ export function AdminEbooksSection() {
               </div>
 
               {categorySelect === '__custom__' && (
-                <div className="space-y-1">
+                <div className="sm:col-span-2 space-y-1">
                   <label className="text-xs text-neutral-400">اكتب التصنيف المخصص *</label>
                   <input
                     type="text"

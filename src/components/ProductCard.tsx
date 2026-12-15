@@ -56,10 +56,21 @@ export function ProductCard({ product }: { product: Product }) {
         {/* Clean Unboxed Metadata (Zero-Pill Rule) */}
         <div className="flex items-center justify-between gap-2 text-xs text-neutral-400 mb-2">
           <span className="truncate">
-            {category?.nameAr || 'اشتراك رقمي'} <span aria-hidden="true">·</span> {product.durationLabel}
+            {category?.nameAr || 'منتج مختار'}
+            {product.subcategory ? (
+              <>
+                <span aria-hidden="true"> · </span>
+                <span className="text-neutral-300">{product.subcategory}</span>
+              </>
+            ) : (
+              <>
+                <span aria-hidden="true"> · </span>
+                {product.durationLabel}
+              </>
+            )}
           </span>
           <span className={`shrink-0 font-medium ${available ? 'text-emerald-400' : 'text-red-400'}`}>
-            {available ? 'متوفر' : 'غير متوفر'}
+            {available ? `متوفر (${product.stockCount})` : 'غير متوفر حالياً'}
           </span>
         </div>
 
@@ -75,13 +86,20 @@ export function ProductCard({ product }: { product: Product }) {
         </p>
 
         {/* Pricing */}
-        <div className="flex items-baseline gap-2.5 mb-4 pt-3 border-t border-white/10">
-          <span className="text-lg font-bold text-[#D4AF37] tabular-nums">
-            {formatEGP(product.discountedPrice)}
-          </span>
+        <div className="flex items-baseline justify-between gap-2.5 mb-4 pt-3 border-t border-white/10">
+          <div className="flex items-baseline gap-2.5">
+            <span className="text-lg font-bold text-[#D4AF37] tabular-nums">
+              {formatEGP(product.discountedPrice)}
+            </span>
+            {hasDiscount && (
+              <span className="text-xs text-neutral-500 line-through tabular-nums">
+                {formatEGP(product.originalPrice)}
+              </span>
+            )}
+          </div>
           {hasDiscount && (
-            <span className="text-xs text-neutral-500 line-through tabular-nums">
-              {formatEGP(product.originalPrice)}
+            <span className="text-[11px] font-semibold text-emerald-400 tabular-nums">
+              وفر {Math.round(((product.originalPrice - product.discountedPrice) / product.originalPrice) * 100)}%
             </span>
           )}
         </div>

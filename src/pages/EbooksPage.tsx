@@ -1,37 +1,36 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { BookOpen, Search, SlidersHorizontal } from 'lucide-react';
 import { EbookCard } from '../components/EbookCard';
 import { useStore } from '../context/StoreContext';
 import { useSeoMeta } from '../hooks/useSeoMeta';
 import { getEffectiveEbookPrice } from '../lib/cartUtils';
-
-const BASE_CATEGORIES = [
-  'التسويق الإلكتروني',
-  'الذكاء الاصطناعي',
-  'الربح من الإنترنت',
-  'التجارة الإلكترونية',
-  'تطوير الذات',
-  'إدارة الأعمال',
-];
+import { EBOOK_CATEGORIES_LIST } from '../lib/validation';
 
 export function EbooksPage() {
-  const { ebooks, settings } = useStore();
+  const { ebooks, settings, currentPath } = useStore();
+  const initialQ = new URLSearchParams(currentPath.split('?')[1] || '').get('q') || '';
+
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [onlyOffers, setOnlyOffers] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(initialQ);
   const [sortBy, setSortBy] = useState<'newest' | 'price_asc' | 'price_desc'>('newest');
+
+  useEffect(() => {
+    const q = new URLSearchParams(currentPath.split('?')[1] || '').get('q') || '';
+    if (q) setSearchQuery(q);
+  }, [currentPath]);
 
   const storeName = settings.storeName || 'MemoStore';
 
   useSeoMeta({
     title: `الكتب الإلكترونية – ${storeName}`,
     description:
-      'تصفح أحدث الكتب الإلكترونية العربية بصيغة PDF في الذكاء الاصطناعي، التسويق، التجارة الإلكترونية وإدارة الأعمال مع تحميل فوري آمن بعد الدفع.',
+      'تصفح أحدث الكتب الإلكترونية العربية بصيغة PDF في التسويق الإلكتروني، الذكاء الاصطناعي، التجارة الإلكترونية، تطوير الذات، والعمل الحر مع تحميل فوري آمن بعد الدفع.',
     canonicalPath: '/ebooks',
   });
 
   const categoriesList = useMemo(() => {
-    const set = new Set<string>(BASE_CATEGORIES);
+    const set = new Set<string>(EBOOK_CATEGORIES_LIST);
     ebooks.forEach((b) => {
       if (b.category?.trim()) set.add(b.category.trim());
     });

@@ -1,12 +1,105 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import {
+  browserLocalPersistence,
+  browserPopupRedirectResolver,
+  browserSessionPersistence,
+  getAuth,
+  GoogleAuthProvider,
+  indexedDBLocalPersistence,
+  initializeAuth,
+  type Auth,
+  type PopupRedirectResolver,
+} from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import firebaseConfig from '../firebase-applet-config.json';
 
+interface AuthEventConsumerLike {
+  pendingPromise?: unknown;
+  pollId?: number | null;
+  resolve?: (cred: unknown) => void;
+  reject?: (err: unknown) => void;
+  onAuthEvent?: (event: unknown) => Promise<void> | void;
+}
+
+interface AuthEventManagerLike {
+  registerConsumer: (consumer: AuthEventConsumerLike) => void;
+}
+
+type ResolverConstructor = new () => {
+  _initialize(authInstance: Auth): Promise<AuthEventManagerLike>;
+};
+
+function createSafePopupRedirectResolver(): PopupRedirectResolver {
+  const BaseResolver = browserPopupRedirectResolver as unknown as ResolverConstructor;
+  if (typeof BaseResolver !== 'function') {
+    return browserPopupRedirectResolver;
+  }
+
+  class SafePopupRedirectResolver extends BaseResolver {
+    async _initialize(authInstance: Auth): Promise<AuthEventManagerLike> {
+      const manager = await super._initialize(authInstance);
+      const taggedManager = manager as AuthEventManagerLike & { __memoSafePatched?: boolean };
+      if (taggedManager && typeof taggedManager.registerConsumer === 'function' && !taggedManager.__memoSafePatched) {
+        taggedManager.__memoSafePatched = true;
+        const origRegister = taggedManager.registerConsumer.bind(taggedManager);
+        taggedManager.registerConsumer = (consumer: AuthEventConsumerLike) => {
+          const taggedConsumer = consumer as AuthEventConsumerLike & { __memoSafePatched?: boolean };
+          if (taggedConsumer && !taggedConsumer.__memoSafePatched) {
+            taggedConsumer.__memoSafePatched = true;
+
+            if (typeof taggedConsumer.resolve === 'function') {
+              const origResolve = taggedConsumer.resolve.bind(taggedConsumer);
+              taggedConsumer.resolve = (cred: unknown) => {
+                if (!taggedConsumer.pendingPromise) return;
+                origResolve(cred);
+              };
+            }
+
+            if (typeof taggedConsumer.reject === 'function') {
+              const origReject = taggedConsumer.reject.bind(taggedConsumer);
+              taggedConsumer.reject = (err: unknown) => {
+                if (!taggedConsumer.pendingPromise) return;
+                origReject(err);
+              };
+            }
+
+            if (typeof taggedConsumer.onAuthEvent === 'function') {
+              const origOnAuthEvent = taggedConsumer.onAuthEvent.bind(taggedConsumer);
+              taggedConsumer.onAuthEvent = async (event: unknown) => {
+                if (!taggedConsumer.pendingPromise) return;
+                if (typeof taggedConsumer.pollId === 'number') {
+                  window.clearTimeout(taggedConsumer.pollId);
+                  taggedConsumer.pollId = null;
+                }
+                return origOnAuthEvent(event);
+              };
+            }
+          }
+          return origRegister(consumer);
+        };
+      }
+      return manager;
+    }
+  }
+
+  return SafePopupRedirectResolver as unknown as PopupRedirectResolver;
+}
+
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
-export const auth = getAuth(app);
+
+let authInstance: Auth;
+try {
+  authInstance = initializeAuth(app, {
+    popupRedirectResolver: createSafePopupRedirectResolver(),
+    persistence: [indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence],
+  });
+} catch {
+  authInstance = getAuth(app);
+}
+
+export const auth = authInstance;
 export const storage = getStorage(app);
 storage.maxUploadRetryTime = 4000;
 storage.maxOperationRetryTime = 4000;

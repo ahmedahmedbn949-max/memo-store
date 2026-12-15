@@ -22,7 +22,7 @@ function getTabFromPath(currentPath: string): PolicyTab {
 }
 
 export function PoliciesPage() {
-  const { settings, currentPath, navigate } = useStore();
+  const { settings, shippingConfig, currentPath, navigate } = useStore();
   const [activeTab, setActiveTab] = useState<PolicyTab>(() => getTabFromPath(currentPath));
 
   useEffect(() => {
@@ -33,21 +33,21 @@ export function PoliciesPage() {
 
   useSeoMeta({
     title: `السياسات والشروط – ${storeName}`,
-    description: `سياسة الاسترجاع والضمان، سياسة الخصوصية، شروط الاستخدام، وسياسة التسليم الرقمي في متجر ${storeName}.`,
+    description: `سياسة الاستبدال والاسترجاع 14 يوماً، سياسة الشحن والتوصيل في مصر، سياسة الخصوصية، والشروط والأحكام في متجر ${storeName}.`,
     canonicalPath: '/policies',
   });
 
   const whatsappHref = buildWhatsAppUrl(
     settings.whatsappNumber,
-    `مرحباً ${storeName}، لدي استفسار بخصوص سياسات المتجر والضمان.`
+    `مرحباً ${storeName}، لدي استفسار بخصوص سياسات المتجر والشحن.`
   );
 
   const policyTabs: { id: PolicyTab; label: string }[] = [
     { id: 'all', label: 'جميع السياسات' },
-    { id: 'refund', label: 'الاسترجاع والضمان' },
+    { id: 'refund', label: 'الاستبدال والاسترجاع 14 يوماً' },
+    { id: 'delivery', label: 'الشحن والتوصيل' },
     { id: 'privacy', label: 'الخصوصية وحماية البيانات' },
     { id: 'terms', label: 'الشروط والأحكام' },
-    { id: 'delivery', label: 'التسليم الرقمي' },
   ];
 
   const handleSelectTab = (tab: PolicyTab) => {
@@ -62,11 +62,11 @@ export function PoliciesPage() {
       <div className="space-y-3">
         <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#D4AF37]">
           <ShieldCheck className="w-4 h-4" />
-          <span>الشفافية وحقوق العملاء</span>
+          <span>الشفافية وحقوق المتسوق</span>
         </div>
         <h1 className="text-3xl sm:text-4xl font-bold text-white">سياسات وشروط متجر {storeName}</h1>
         <p className="text-sm sm:text-base text-neutral-400 max-w-3xl leading-relaxed">
-          نلتزم في {storeName} بتوضيح كافة حقوق العميل وآليات الدفع والتفعيل والضمان وحماية البيانات لضمان تجربة شراء رقمية موثوقة في جمهورية مصر العربية.
+          نلتزم في {storeName} بتوضيح كافة حقوق العميل وآليات الشحن لجميع محافظات مصر والدفع عند الاستلام والاستبدال والاسترجاع وحماية البيانات وفق المعايير التجارية المعتمدة.
         </p>
       </div>
 
@@ -94,20 +94,45 @@ export function PoliciesPage() {
           <section className="bg-[#141414] border border-white/10 rounded-2xl p-6 sm:p-8 space-y-4">
             <div className="flex items-center gap-2.5 text-[#D4AF37]">
               <RefreshCw className="w-5 h-5 shrink-0" />
-              <h2 className="text-xl font-bold text-white">1. سياسة الاسترجاع والاستبدال والضمان</h2>
+              <h2 className="text-xl font-bold text-white">1. سياسة الاستبدال والاسترجاع (14 يوماً)</h2>
             </div>
             <ul className="space-y-2.5 text-sm text-neutral-300 leading-relaxed list-disc list-inside">
               <li>
-                جميع الاشتراكات والخدمات الرقمية المقدمة عبر {storeName} مشمولة بضمان كامل طوال المدة الموضحة في صفحة المنتج.
+                يحق للعميل طلب الاستبدال أو الاسترجاع خلال 14 يوماً من تاريخ استلام الشحنة في حال وجود عيب صناعة أو تلف أثناء النقل أو اختلاف المواصفات عن المعروض.
               </li>
               <li>
-                في حال تعذر تفعيل الطلب من طرفنا أو وجود خلل تقني لم يتم حله خلال 24 ساعة من الإبلاغ، يحق للعميل استبدال الاشتراك أو استرداد كامل المبلغ المدفوع بنفس وسيلة التحويل (فودافون كاش / إنستاباي / المحفظة).
+                في حالة الاستبدال لوجود عيب مصنعي، يتحمل المتجر كامل تكاليف الشحن ذهاباً وإياباً ويتم إرسال بديل جديد أو استرداد كامل المبلغ المدفوع بالوسيلة المتفق عليها مع العميل.
               </li>
               <li>
-                نظراً لطبيعة المنتجات والاشتراكات الرقمية التي تُفعّل على حساب العميل أو تُسلم كأكواد حصرية، لا يمكن إلغاء أو استرجاع الطلب بعد تمام التفعيل والاستلام الفعلي طالما الخدمة تعمل بشكل سليم ومطابق للوصف.
+                يشترط لإتمام الاسترجاع بالحالة السليمة أن يكون المنتج في عبوته الأصلية غير المستخدمة وبكامل ملحقاته وكابلاته ودليل الاستخدام.
               </li>
               <li>
-                يشترط للاستفادة من الضمان الالتزام بشروط الاستخدام المرفقة مع تفاصيل التفعيل وعدم تغيير بيانات الحساب المشترك إذا كانت الباقة مخصصة بذلك.
+                المنتجات الرقمية والكتب الإلكترونية غير قابلة للاسترجاع بعد إتاحة رابط التحميل الآمن داخل مكتبة العميل.
+              </li>
+            </ul>
+          </section>
+        )}
+
+        {showSection('delivery') && (
+          <section className="bg-[#141414] border border-white/10 rounded-2xl p-6 sm:p-8 space-y-4">
+            <div className="flex items-center gap-2.5 text-[#D4AF37]">
+              <Truck className="w-5 h-5 shrink-0" />
+              <h2 className="text-xl font-bold text-white">2. سياسة الشحن والتوصيل في مصر</h2>
+            </div>
+            <ul className="space-y-2.5 text-sm text-neutral-300 leading-relaxed list-disc list-inside">
+              <li>
+                تُجهز وتُفحص الطلبات وتُسلم لشركات الشحن خلال 24 ساعة من تأكيد الطلب، وتصل وفق مدة التوصيل المحددة لكل محافظة في صفحة إتمام الطلب.
+              </li>
+              <li>
+                {shippingConfig.freeShippingEnabled && shippingConfig.freeShippingThreshold > 0
+                  ? `الشحن مجاني تلقائياً للطلبات التي تتجاوز قيمتها ${shippingConfig.freeShippingThreshold} ج.م، وتُحتسب مصاريف كل محافظة بوضوح قبل تأكيد الطلب.`
+                  : shippingConfig.notesAr || 'تُحدد مصاريف الشحن حسب المحافظة وتظهر بوضوح في صفحة إتمام الطلب قبل التأكيد.'}
+              </li>
+              <li>
+                بمجرد تسليم الطلب للمندوب أو شركة الشحن، يظهر اسم الشركة ورقم البوليصة مباشرة في صفحة «تتبع الطلب» وفي إشعارات حسابك.
+              </li>
+              <li>
+                يتواصل مندوب الشحن هاتفياً مع العميل لتنسيق موعد التسليم؛ يرجى التأكد من صحة رقم الهاتف والعنوان التفصيلي أثناء إتمام الطلب.
               </li>
             </ul>
           </section>
@@ -117,17 +142,14 @@ export function PoliciesPage() {
           <section className="bg-[#141414] border border-white/10 rounded-2xl p-6 sm:p-8 space-y-4">
             <div className="flex items-center gap-2.5 text-[#D4AF37]">
               <Lock className="w-5 h-5 shrink-0" />
-              <h2 className="text-xl font-bold text-white">2. سياسة الخصوصية وحماية البيانات</h2>
+              <h2 className="text-xl font-bold text-white">3. سياسة الخصوصية وحماية البيانات</h2>
             </div>
             <ul className="space-y-2.5 text-sm text-neutral-300 leading-relaxed list-disc list-inside">
               <li>
-                نجمع فقط البيانات الضرورية لإتمام وتفعيل طلبك (الاسم، رقم الهاتف، البريد الإلكتروني، وإثبات التحويل المالي)، ولا يتم بيعها أو مشاركتها مع أي طرف ثالث غير ذي صلة بتنفيذ الطلب.
+                نجمع فقط البيانات اللازمة لشحن وتوصيل طلبك وتأكيد الطلب (الاسم، رقم الهاتف، المحافظة والعنوان التفصيلي، البريد الإلكتروني)، ولا نشارك بيانات التوصيل إلا مع شركة الشحن المختصة بتسليم طلبك.
               </li>
               <li>
-                بيانات التسليم الرقمي (الأكواد أو تفاصيل الحساب أو روابط الدعوة) تُحفظ بشكل مشفر ومعزول ولا تظهر إلا لصاحب الطلب المسجل والإدارة المختصة.
-              </li>
-              <li>
-                صور إيصالات التحويل البنكي أو المحافظ الإلكترونية تُستخدم حصراً لمراجعة وتأكيد سداد الطلب وتوثيق المعاملة.
+                سجل طلباتك وبيانات عناوينك محفوظة بصورة معزولة ولا يطلع عليها سوى صاحب الحساب والإدارة المختصة.
               </li>
               <li>
                 يمكنك في أي وقت التواصل معنا عبر البريد الإلكتروني{' '}
@@ -144,40 +166,20 @@ export function PoliciesPage() {
           <section className="bg-[#141414] border border-white/10 rounded-2xl p-6 sm:p-8 space-y-4">
             <div className="flex items-center gap-2.5 text-[#D4AF37]">
               <FileText className="w-5 h-5 shrink-0" />
-              <h2 className="text-xl font-bold text-white">3. الشروط والأحكام العامة</h2>
+              <h2 className="text-xl font-bold text-white">4. الشروط والأحكام العامة</h2>
             </div>
             <ul className="space-y-2.5 text-sm text-neutral-300 leading-relaxed list-disc list-inside">
               <li>
-                جميع الأسعار المعروضة داخل المتجر بالجنيه المصري (EGP) وتخضع للتحديث الدوري حسب سياسات المزودين وتكاليف التفعيل.
+                جميع الأسعار المعروضة داخل المتجر بالجنيه المصري (EGP)، وتُحسب مصاريف الشحن حسب المحافظة عند اختيار العنوان في صفحة إتمام الطلب.
               </li>
               <li>
-                يتم مراجعة التحويلات عبر فودافون كاش أو إنستاباي أو المحافظ الإلكترونية يدوياً، ولا يُعتمد الطلب كمدفوع إلا بعد مطابقة المرجع أو صورة الإيصال من قِبل الإدارة.
+                تعتمد الطلبات على خدمة الدفع عند الاستلام (COD) كخيار أساسي، ويلتزم العميل بالرد على مكالمات تأكيد الطلب وتنسيق الاستلام مع المندوب.
               </li>
               <li>
-                يلتزم العميل بإدخال رقم هاتف وبريد إلكتروني صحيحين عند إتمام الطلب لضمان استلام إشعارات التحديث وتفاصيل التفعيل بسلاسة.
+                في حال وجود وسائل دفع أو تحقق يدوية لبعض المنتجات الرقمية، يُعتمد الطلب بعد مراجعة الإدارة المختصة.
               </li>
               <li>
-                يحتفظ متجر {storeName} بالحق في إلغاء أي طلب يتضمن بيانات دفع غير صحيحة أو محاولة تحايل مالي.
-              </li>
-            </ul>
-          </section>
-        )}
-
-        {showSection('delivery') && (
-          <section className="bg-[#141414] border border-white/10 rounded-2xl p-6 sm:p-8 space-y-4">
-            <div className="flex items-center gap-2.5 text-[#D4AF37]">
-              <Truck className="w-5 h-5 shrink-0" />
-              <h2 className="text-xl font-bold text-white">4. سياسة التسليم الرقمي ومتابعة الطلب</h2>
-            </div>
-            <ul className="space-y-2.5 text-sm text-neutral-300 leading-relaxed list-disc list-inside">
-              <li>
-                يتم مراجعة الطلب وتنفيذ التفعيل الرقمي خلال الوقت الموضح في صفحة كل منتج (غالباً من 15 إلى 60 دقيقة خلال ساعات العمل).
-              </li>
-              <li>
-                بمجرد اعتماد الدفع وتسليم الاشتراك، تصلك إشعارات داخل حسابك وتظهر بيانات التفعيل كاملة داخل صفحة «تتبع الطلب» وفي سجل طلباتك.
-              </li>
-              <li>
-                تأكد دائماً من قراءة ملاحظة التفعيل الخاصة بالمنتج (سواء تفعيل على بريدك الشخصي أو تسليم حساب/كود خاص).
+                يحتفظ متجر {storeName} بالحق في إلغاء الطلبات التي تتضمن عناوين أو أرقام هواتف غير صحيحة أو متكررة الرفض دون سبب.
               </li>
             </ul>
           </section>
@@ -187,7 +189,7 @@ export function PoliciesPage() {
       {/* Contact Footer Card */}
       <div className="bg-[#141414] border border-[#D4AF37]/25 rounded-2xl p-6 sm:p-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5">
         <div className="space-y-1">
-          <h2 className="text-base font-bold text-white">هل لديك استفسار حول إحدى السياسات؟</h2>
+          <h2 className="text-base font-bold text-white">هل لديك استفسار حول الشحن أو الضمان؟</h2>
           <p className="text-xs sm:text-sm text-neutral-400">
             فريق الدعم متاح للرد على أي توضيحات قبل إتمام طلبك.
           </p>

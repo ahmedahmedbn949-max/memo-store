@@ -188,6 +188,15 @@ export function EbookDetailPage({ ebookId }: { ebookId: string }) {
                 <User className="w-3.5 h-3.5 text-[#D4AF37]" />
                 <span>المؤلف: {book.author}</span>
               </span>
+              {typeof book.pageCount === 'number' && book.pageCount > 0 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="inline-flex items-center gap-1">
+                    <BookOpen className="w-3.5 h-3.5 text-[#D4AF37]" />
+                    <span className="tabular-nums">عدد الصفحات: {book.pageCount} صفحة</span>
+                  </span>
+                </>
+              )}
               {book.hasPdf && (
                 <>
                   <span aria-hidden="true">·</span>

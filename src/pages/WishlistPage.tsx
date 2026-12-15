@@ -9,7 +9,7 @@ export function WishlistPage() {
 
   useSeoMeta({
     title: `المفضلة – ${settings.storeName || 'MemoStore'}`,
-    description: 'الاشتراكات الرقمية المحفوظة في قائمة المفضلة الخاصة بك.',
+    description: 'المنتجات المحفوظة في قائمة المفضلة الخاصة بك.',
     canonicalPath: '/wishlist',
   });
 
@@ -19,7 +19,7 @@ export function WishlistPage() {
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
       <div className="space-y-1">
         <h1 className="text-3xl font-bold text-white">قائمة المفضلة</h1>
-        <p className="text-sm text-neutral-400">احفظ الاشتراكات التي تهمك للوصول إليها بسرعة لاحقاً</p>
+        <p className="text-sm text-neutral-400">احفظ المنتجات التي تهمك للوصول إليها وطلبها بسرعة لاحقاً</p>
       </div>
 
       {!user ? (
@@ -48,7 +48,7 @@ export function WishlistPage() {
             onClick={() => navigate('/products')}
             className="px-6 py-3 bg-[#D4AF37] text-[#0B0B0B] text-sm font-bold rounded-xl cursor-pointer"
           >
-            استكشف الاشتراكات
+            استكشف المنتجات
           </button>
         </div>
       ) : (

@@ -183,7 +183,7 @@ export function AdminWhatsAppSection() {
       {/* Multiple WhatsApp Numbers */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h3 className="text-lg font-bold text-white">أرقام واتساب إضافية (مبيعات / دعم فني / تفعيل)</h3>
+          <h3 className="text-lg font-bold text-white">أرقام واتساب إضافية (مبيعات / دعم فني / شحن وتوصيل)</h3>
           <p className="text-xs text-neutral-400 mt-0.5">
             أضف أكثر من رقم واتساب بتسميات مختلفة لتظهر للعملاء في زر الدعم العائم وصفحة تواصل معنا.
           </p>
@@ -290,7 +290,7 @@ export function AdminWhatsAppSection() {
                   required
                   value={labelAr}
                   onChange={(e) => setLabelAr(e.target.value)}
-                  placeholder="مثال: مبيعات الاشتراكات / الدعم الفني"
+                  placeholder="مثال: المبيعات والطلبات / خدمة الشحن"
                   className="w-full bg-[#0B0B0B] border border-white/15 rounded-xl px-3 py-2 text-white"
                 />
               </div>

@@ -89,7 +89,7 @@ export function ContactPage() {
           <div className="bg-[#141414] border border-white/10 rounded-2xl p-6 space-y-4">
             <h2 className="text-lg font-bold text-white">الدعم الفوري</h2>
             <p className="text-sm text-neutral-300 leading-relaxed">
-              للاستفسارات السريعة أو متابعة حالة تفعيل طلبك يمكنك مراسلتنا مباشرة على واتساب أو البريد الإلكتروني.
+              للاستفسار عن المنتجات أو متابعة حالة الشحن وبوليصة التوصيل يمكنك مراسلتنا مباشرة على واتساب أو البريد الإلكتروني.
             </p>
             <div className="space-y-2.5 pt-2">
               {whatsappContacts.map((c, idx) => (
@@ -170,7 +170,7 @@ export function ContactPage() {
               required
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
-              placeholder="استفسار عن اشتراك / طلب خاص"
+              placeholder="استفسار عن منتج / متابعة شحنة / طلب جملة"
               className="w-full bg-[#0B0B0B] border border-white/15 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-[#D4AF37]"
             />
           </div>

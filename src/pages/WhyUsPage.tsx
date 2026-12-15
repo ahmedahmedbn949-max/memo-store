@@ -1,15 +1,15 @@
 import React from 'react';
 import {
   ArrowLeft,
+  Banknote,
   CheckCircle2,
   Headphones,
-  Lock,
   MessageCircle,
+  PackageCheck,
   RefreshCw,
   ShieldCheck,
   Star,
-  Wallet,
-  Zap,
+  Truck,
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { useSeoMeta } from '../hooks/useSeoMeta';
@@ -17,74 +17,74 @@ import { trackConversionEvent } from '../lib/analytics';
 import { buildWhatsAppUrl } from '../lib/validation';
 
 export function WhyUsPage() {
-  const { settings, products, categories, reviews, navigate } = useStore();
+  const { settings, shippingConfig, products, categories, reviews, navigate } = useStore();
   const storeName = settings.storeName || 'MemoStore';
 
   useSeoMeta({
     title: `لماذا نحن – ${storeName}`,
-    description: `اكتشف لماذا يثق العملاء في ${storeName} لشراء الاشتراكات الرقمية في مصر: تفعيل رسمي، ضمان كامل المدة، دفع بالجنيه عبر فودافون كاش وإنستاباي، ودعم مباشر عبر واتساب.`,
+    description: `اكتشف لماذا يثق المتسوقون في مصر بمتجر ${storeName}: منتجات مختارة ومفحوصة، الدفع عند الاستلام، شحن لجميع المحافظات، وضمان استبدال 14 يوماً.`,
     canonicalPath: '/why-us',
   });
 
   const approvedReviews = reviews.filter((r) => r.isApproved);
   const whatsappHref = buildWhatsAppUrl(
     settings.whatsappNumber,
-    `مرحباً ${storeName}، أود الاستفسار عن الباقات المتاحة.`
+    `مرحباً ${storeName}، أود الاستفسار عن المنتجات المتاحة وتفاصيل الشحن.`
   );
 
   const pillars = [
     {
+      icon: PackageCheck,
+      title: 'انتقاء وفحص جودة قبل الشحن',
+      desc: 'نختار الإلكترونيات والإكسسوارات والأجهزة العملية الأكثر اعتمادية، وتخضع كل قطعة لفحص وتغليف محكم قبل خروجها مع شركة الشحن.',
+    },
+    {
+      icon: Banknote,
+      title: 'الدفع عند الاستلام بكل أمان',
+      desc: 'اطلب منتجك الآن وادفع نقداً لمندوب التوصيل عند باب منزلك بعد استلام الشحنة دون أي مخاطرة مسبقة.',
+    },
+    {
+      icon: Truck,
+      title: 'تغطية شاملة لمحافظات مصر',
+      desc: 'نتعاون مع شركات شحن موثوقة للوصول إلى القاهرة والجيزة والإسكندرية والدلتا والصعيد وفق تكلفة وموعد واضحين لكل محافظة.',
+    },
+    {
       icon: ShieldCheck,
-      title: 'اشتراكات أصلية 100% ومضمونة',
-      desc: 'نلتزم بتوفير اشتراكات وتراخيص رقمية موثوقة ومفعلة بطرق رسمية مع ضمان حقيقي يغطي كامل فترة الاشتراك.',
-    },
-    {
-      icon: Wallet,
-      title: 'الدفع بالجنيه المصري بدون بطاقات دولارية',
-      desc: 'ادفع بسهولة بالجنيه المصري عبر فودافون كاش، إنستاباي، أو المحافظ الإلكترونية المصرية بدون تعقيدات الدفع الدولي.',
-    },
-    {
-      icon: Zap,
-      title: 'تأكيد يدوي دقيق وتسليم سريع',
-      desc: 'تتم مراجعة كل تحويل مالي يدوياً بدقة عالية ثم إرسال بيانات التفعيل مباشرة داخل حسابك وصفحة تتبع الطلب.',
-    },
-    {
-      icon: Lock,
-      title: 'خصوصية وأمان تام لبيانات التفعيل',
-      desc: 'بيانات حسابك وأكواد التفعيل تُحفظ بشكل معزول وآمن ولا تظهر لأي طرف غير صاحب الطلب المعتمد.',
+      title: 'تتبع مباشر برقم البوليصة',
+      desc: 'بمجرد شحن الطلب تظهر بيانات شركة الشحن ورقم البوليصة في صفحة تتبع الطلب ويصلك إشعار داخل حسابك.',
     },
     {
       icon: RefreshCw,
-      title: 'التزام واضح بالاستبدال والضمان',
-      desc: 'في حال واجهتك أي مشكلة تقنية لم تُحل خلال مدة الضمان، نلتزم بالاستبدال الفوري أو معالجة المشكلة بأسرع وقت.',
+      title: 'ضمان استبدال واسترجاع 14 يوماً',
+      desc: 'نلتزم بسياسة استبدال واسترجاع واضحة لمدة 14 يوماً في حال وجود أي عيب مصنعي أو عدم مطابقة للمواصفات.',
     },
     {
       icon: Headphones,
-      title: 'دعم بشري مباشر عبر واتساب',
-      desc: 'فريق دعم متواجد لمساعدتك قبل اختيار الباقة وبعد التفعيل في أي استفسار تقني أو تجديد.',
+      title: 'خدمة عملاء متجاوبة عبر واتساب',
+      desc: 'فريق دعم حقيقي جاهز لمساعدتك في اختيار المنتج أو تعديل موعد الاستلام مع شركة الشحن.',
     },
   ];
 
   const steps = [
     {
       num: '01',
-      title: 'اختر اشتراكك المناسب',
-      desc: 'تصفح الأقسام المتنوعة وحدد الباقة والمدة المناسبة لعملك أو دراستك.',
+      title: 'اختر منتجاتك المفضلة',
+      desc: 'تصفح الأقسام المتنوعة وأضف المنتجات المناسبة إلى سلتك مع استعراض المواصفات والأسعار.',
     },
     {
       num: '02',
-      title: 'حوّل بالجنيه المصري',
-      desc: 'اختر الدفع عبر فودافون كاش أو إنستاباي أو المحافظ الإلكترونية المتاحة عند إتمام الطلب.',
+      title: 'حدد عنوان التوصيل والدفع',
+      desc: 'أدخل محافظتك وعنوانك بالتفصيل مع تأكيد الطلب بخدمة الدفع عند الاستلام.',
     },
     {
       num: '03',
-      title: 'أرسل مرجع أو صورة التحويل',
-      desc: 'ارفق رقم التحويل أو لقطة الشاشة ليقوم فريقنا بمطابقة السداد وتأكيده.',
+      title: 'تجهيز وتغليف وشحن خلال 24 ساعة',
+      desc: 'يفحص فريقنا الطلب ويُسلمه لشركة الشحن مع إرسال اسم الشركة ورقم البوليصة لحسابك.',
     },
     {
       num: '04',
-      title: 'استلم تفعيلك بضمان كامل',
-      desc: 'يصلك إشعار فوري وتظهر بيانات التفعيل داخل صفحة تتبع الطلب وحسابك.',
+      title: 'استلام الطلب بضمان 14 يوماً',
+      desc: 'استلم شحنتك في موعدها مع ضمان كامل للاستبدال أو الاسترجاع وفق سياستنا الواضحة.',
     },
   ];
 
@@ -93,13 +93,13 @@ export function WhyUsPage() {
       {/* Intro Header */}
       <section className="max-w-3xl space-y-4">
         <p className="text-xs font-semibold text-[#D4AF37]">
-          مزايا الشراء من {storeName}
+          تجربة تسوق متكاملة في {storeName}
         </p>
         <h1 className="text-3xl sm:text-5xl font-bold text-white leading-[1.25]">
-          لماذا يختارنا العملاء في مصر لاشتراكاتهم الرقمية؟
+          لماذا يتسوق العملاء في مصر منتجاتهم من {storeName}؟
         </h1>
         <p className="text-base text-neutral-300 leading-relaxed">
-          صُمم متجر {storeName} ليحل مشكلة الدفع الدولي وتذبذب الاشتراكات، ويمنحك تجربة شراء مصرية واضحة تجمع بين السعر التنافسي بالجنيه المصري، التسليم المنظم، والضمان الكامل طوال فترة الباقة.
+          صُمم متجر {storeName} ليقدم لك منتجات عصرية وعملية مختارة بعناية من موردين موثوقين، مع تغليف آمن، شحن سريع لجميع محافظات مصر، وخيارات الدفع عند الاستلام دون مخاطرة.
         </p>
 
         <div className="grid grid-cols-3 gap-4 pt-5 border-t border-white/10 text-xs sm:text-sm max-w-xl">
@@ -107,17 +107,17 @@ export function WhyUsPage() {
             <span className="block font-bold text-[#D4AF37] text-lg tabular-nums">
               {products.length > 0 ? `+${products.length}` : 'متجددة'}
             </span>
-            <span className="text-neutral-400">خدمة واشتراك رقمي</span>
+            <span className="text-neutral-400">منتج مختار بعناية</span>
           </div>
           <div>
             <span className="block font-bold text-white text-lg tabular-nums">
-              {categories.filter((c) => c.isActive).length || 6}
+              {categories.filter((c) => c.isActive).length || 5}
             </span>
             <span className="text-neutral-400">أقسام متخصصة</span>
           </div>
           <div>
-            <span className="block font-bold text-white text-lg tabular-nums">100%</span>
-            <span className="text-neutral-400">دفع محلي بالجنيه</span>
+            <span className="block font-bold text-white text-lg tabular-nums">14 يوماً</span>
+            <span className="text-neutral-400">ضمان استبدال واسترجاع</span>
           </div>
         </div>
       </section>
@@ -125,8 +125,8 @@ export function WhyUsPage() {
       {/* Core Pillars */}
       <section className="space-y-6">
         <div>
-          <h2 className="text-2xl sm:text-3xl font-bold text-white">ركائز الجودة والأمان في {storeName}</h2>
-          <p className="text-sm text-neutral-400 mt-1.5">كل تفصيلة في المتجر مبنية لراحتك وحماية معاملاتك الرقمية</p>
+          <h2 className="text-2xl sm:text-3xl font-bold text-white">ركائز الثقة والجودة في {storeName}</h2>
+          <p className="text-sm text-neutral-400 mt-1.5">كل مرحلة من اختيار المنتج حتى وصوله لباب بيتك خاضعة للمتابعة</p>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -148,8 +148,8 @@ export function WhyUsPage() {
       {/* How It Works */}
       <section className="bg-[#141414] border border-white/10 rounded-2xl p-6 sm:p-8 space-y-6">
         <div>
-          <h2 className="text-2xl font-bold text-white">كيف ننفذ طلبك من الدفع حتى التفعيل؟</h2>
-          <p className="text-sm text-neutral-400 mt-1">أربع خطوات واضحة بدون خطوات معقدة أو رسوم خفية</p>
+          <h2 className="text-2xl font-bold text-white">كيف يصل طلبك من متجرنا إلى باب منزلك؟</h2>
+          <p className="text-sm text-neutral-400 mt-1">أربع خطوات واضحة بدون رسوم مخفية أو تعقيد</p>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
@@ -171,14 +171,14 @@ export function WhyUsPage() {
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
               <h2 className="text-2xl font-bold text-white">تجارب عملائنا الفعلية</h2>
-              <p className="text-sm text-neutral-400 mt-1">تقييمات منشورة من عملاء قاموا بالتفعيل عبر المتجر</p>
+              <p className="text-sm text-neutral-400 mt-1">تقييمات منشورة من عملاء استلموا شحناتهم عبر المتجر</p>
             </div>
             <button
               type="button"
               onClick={() => navigate('/products')}
               className="text-xs sm:text-sm font-semibold text-[#D4AF37] hover:underline cursor-pointer"
             >
-              تصفح الاشتراكات المتاحة
+              تصفح المنتجات المتاحة
             </button>
           </div>
 
@@ -217,11 +217,15 @@ export function WhyUsPage() {
         <div className="space-y-2">
           <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#D4AF37]">
             <CheckCircle2 className="w-4 h-4" />
-            <span>جاهز لبدء اشتراكك؟</span>
+            <span>جاهز لاكتشاف منتجاتنا؟</span>
           </div>
-          <h2 className="text-2xl font-bold text-white">اختر باقتك الآن أو استشر فريقنا مجاناً</h2>
+          <h2 className="text-2xl font-bold text-white">
+            {shippingConfig.freeShippingEnabled && shippingConfig.freeShippingThreshold > 0
+              ? `اطلب الآن واستمتع بشحن مجاني فوق ${shippingConfig.freeShippingThreshold} ج.م`
+              : 'اطلب الآن مع خدمة الدفع عند الاستلام لجميع المحافظات'}
+          </h2>
           <p className="text-sm text-neutral-300 max-w-2xl">
-            يمكنك تصفح جميع الاشتراكات المتاحة أو مراجعة سياسات الضمان والاسترجاع أو التواصل المباشر عبر واتساب.
+            يمكنك تصفح كافة المنتجات المتاحة أو مراجعة سياسات الشحن والاستبدال أو التواصل المباشر عبر واتساب.
           </p>
         </div>
 
@@ -231,7 +235,7 @@ export function WhyUsPage() {
             onClick={() => navigate('/policies')}
             className="px-5 py-3 border border-white/15 text-white text-xs sm:text-sm font-semibold rounded-xl hover:border-[#D4AF37]/50 hover:text-[#D4AF37] transition-colors whitespace-nowrap cursor-pointer"
           >
-            السياسات والضمان
+            السياسات والشحن
           </button>
           <a
             href={whatsappHref}

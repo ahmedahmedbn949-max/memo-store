@@ -15,7 +15,7 @@ export function WhatsAppWidget() {
     const single = contacts[0];
     const href = buildWhatsAppUrl(
       single.phoneNumber,
-      `مرحباً ${settings.storeName || 'MemoStore'}، أحتاج مساعدة بخصوص الاشتراكات.`
+      `مرحباً ${settings.storeName || 'MemoStore'}، أحتاج مساعدة بخصوص المنتجات والطلبات.`
     );
     if (href === '#') return null;
 

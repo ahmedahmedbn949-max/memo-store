@@ -1,11 +1,11 @@
-import React, { useMemo, useState } from 'react';
-import { ArrowRight, Check, Heart, Minus, Plus, ShieldCheck, ShoppingCart, Star } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ArrowRight, Check, Heart, Minus, Plus, ShieldCheck, ShoppingCart, Star, Truck } from 'lucide-react';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { ResilientImage, ServiceLogoMark } from '../components/BrandVisuals';
 import { useStore } from '../context/StoreContext';
 import { useSeoMeta } from '../hooks/useSeoMeta';
 import { db, handleFirestoreError, OperationType } from '../firebase';
-import { clampStr, formatEGP, formatTimestampAr } from '../lib/validation';
+import { clampStr, formatEGP, formatTimestampAr, sanitizeImageSrc } from '../lib/validation';
 import { SCHEMA_LIMITS } from '../types';
 
 export function ProductDetailPage({ slug }: { slug: string }) {
@@ -21,18 +21,53 @@ export function ProductDetailPage({ slug }: { slug: string }) {
     signInWithGoogle,
     showToast,
     settings,
+    shippingConfig,
   } = useStore();
 
   const [qty, setQty] = useState(1);
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState('');
   const [submittingReview, setSubmittingReview] = useState(false);
+  const [activeImageIndex, setActiveImageIndex] = useState(0);
+  const [selectedVariants, setSelectedVariants] = useState<Record<string, string>>({});
 
   const product = products.find((p) => p.slug === slug || p.id === slug);
-  const category = product ? categories.find((c) => c.id === product.categoryId) : undefined;
+  const category = product ? categories.find((c) => c.id === product.categoryId || c.slug === product.categoryId) : undefined;
   const productReviews = product
     ? reviews.filter((r) => r.productId === product.id && r.isApproved)
     : [];
+
+  const galleryImages = useMemo(() => {
+    if (!product) return [];
+    const raw = [product.imageUrl, ...(product.images || [])]
+      .map((src) => sanitizeImageSrc(src || ''))
+      .filter(Boolean);
+    return Array.from(new Set(raw));
+  }, [product]);
+
+  useEffect(() => {
+    setActiveImageIndex(0);
+    setQty(1);
+    if (product?.variants && product.variants.length > 0) {
+      const defaults: Record<string, string> = {};
+      for (const v of product.variants) {
+        if (v.name && v.options.length > 0) {
+          defaults[v.name] = v.options[0];
+        }
+      }
+      setSelectedVariants(defaults);
+    } else {
+      setSelectedVariants({});
+    }
+  }, [product]);
+
+  const selectedOptionString = useMemo(() => {
+    if (!product?.variants || product.variants.length === 0) return undefined;
+    const parts = product.variants
+      .map((v) => selectedVariants[v.name] || v.options[0] || '')
+      .filter(Boolean);
+    return parts.length > 0 ? parts.join(' · ') : undefined;
+  }, [product, selectedVariants]);
 
   const storeName = settings.storeName || 'MemoStore';
 
@@ -40,13 +75,13 @@ export function ProductDetailPage({ slug }: { slug: string }) {
     if (!product) {
       return {
         title: `المنتج غير موجود – ${storeName}`,
-        description: `تصفح الاشتراكات الرقمية المتاحة في متجر ${storeName}.`,
+        description: `تصفح أحدث الإلكترونيات والأجهزة المنزلية المتاحة في متجر ${storeName}.`,
         canonicalPath: `/product/${slug}`,
         jsonLd: null,
       };
     }
     return {
-      title: `${product.nameAr} (${product.durationLabel}) – ${storeName}`,
+      title: `${product.nameAr} – ${storeName}`,
       description: `${product.shortDescAr} السعر: ${product.discountedPrice} ج.م.${category ? ` قسم: ${category.nameAr}.` : ''}`,
       canonicalPath: `/product/${product.slug}`,
       ogType: 'product' as const,
@@ -77,7 +112,7 @@ export function ProductDetailPage({ slug }: { slug: string }) {
     return (
       <div className="max-w-3xl mx-auto px-4 py-20 text-center space-y-4">
         <h1 className="text-2xl font-bold text-white">المنتج غير موجود</h1>
-        <p className="text-sm text-neutral-400">ربما تم نقل هذا الاشتراك أو حذفه من الكتالوج.</p>
+        <p className="text-sm text-neutral-400">ربما تم نقل هذا المنتج أو إزالته من الكتالوج.</p>
         <button
           type="button"
           onClick={() => navigate('/products')}
@@ -90,11 +125,14 @@ export function ProductDetailPage({ slug }: { slug: string }) {
   }
 
   const available = product.inStock && product.stockCount > 0;
+  const maxSelectableQty = Math.min(20, Math.max(1, product.stockCount));
   const isSaved = wishlistIds.includes(product.id);
   const discountPercent =
     product.originalPrice > product.discountedPrice
       ? Math.round(((product.originalPrice - product.discountedPrice) / product.originalPrice) * 100)
       : 0;
+
+  const activeGallerySrc = galleryImages[activeImageIndex] || product.imageUrl;
 
   const handleReviewSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -142,11 +180,11 @@ export function ProductDetailPage({ slug }: { slug: string }) {
 
       {/* Contiguous Purchase Module */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
-        {/* Sticky Media */}
-        <div className="lg:col-span-6 lg:sticky lg:top-24">
+        {/* Sticky Multi-Image Media Gallery */}
+        <div className="lg:col-span-6 lg:sticky lg:top-28 space-y-3">
           <div className="relative aspect-[4/3] rounded-2xl overflow-hidden bg-[#141414] border border-white/10">
             <ResilientImage
-              src={product.imageUrl}
+              src={activeGallerySrc}
               alt={product.nameAr}
               logoKey={product.logoKey}
               fallbackTitle={product.nameEn}
@@ -156,6 +194,31 @@ export function ProductDetailPage({ slug }: { slug: string }) {
               <ServiceLogoMark logoKey={product.logoKey} className="w-6 h-6" />
             </div>
           </div>
+
+          {galleryImages.length > 1 && (
+            <div className="grid grid-cols-5 sm:grid-cols-6 gap-2.5">
+              {galleryImages.map((imgSrc, idx) => (
+                <button
+                  key={`${imgSrc}-${idx}`}
+                  type="button"
+                  onClick={() => setActiveImageIndex(idx)}
+                  aria-label={`عرض الصورة ${idx + 1}`}
+                  className={`aspect-square rounded-xl overflow-hidden border transition-all cursor-pointer bg-[#141414] ${
+                    activeImageIndex === idx
+                      ? 'border-[#D4AF37] ring-1 ring-[#D4AF37]/60'
+                      : 'border-white/10 opacity-70 hover:opacity-100'
+                  }`}
+                >
+                  <ResilientImage
+                    src={imgSrc}
+                    alt={`${product.nameAr} - صورة ${idx + 1}`}
+                    logoKey={product.logoKey}
+                    className="w-full h-full object-cover"
+                  />
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Purchase Details */}
@@ -163,10 +226,18 @@ export function ProductDetailPage({ slug }: { slug: string }) {
           <div className="space-y-3">
             <div className="flex items-center justify-between text-xs text-neutral-400">
               <span>
-                {category?.nameAr || 'اشتراك رقمي'} <span aria-hidden="true">·</span> {product.durationLabel}
+                {category?.nameAr || 'منتج مختار'}
+                {product.subcategory && (
+                  <>
+                    <span aria-hidden="true"> · </span>
+                    <span className="text-[#D4AF37]">{product.subcategory}</span>
+                  </>
+                )}
+                <span aria-hidden="true"> · </span>
+                {selectedOptionString || product.durationLabel}
               </span>
               <span className={available ? 'text-emerald-400 font-semibold' : 'text-red-400 font-semibold'}>
-                {available ? `متاح (${product.stockCount} متوفر)` : 'غير متوفر حالياً'}
+                {available ? `متوفر (${product.stockCount} قطعة)` : 'نفدت الكمية حالياً'}
               </span>
             </div>
 
@@ -188,10 +259,42 @@ export function ProductDetailPage({ slug }: { slug: string }) {
             )}
           </div>
 
-          {/* Features */}
+          {/* Interactive Product Options / Variants */}
+          {product.variants && product.variants.length > 0 && (
+            <div className="space-y-4">
+              {product.variants.map((variant) => (
+                <div key={variant.name} className="space-y-2">
+                  <span className="text-xs font-semibold text-neutral-300 block">
+                    {variant.name}: <span className="text-[#D4AF37]">{selectedVariants[variant.name] || variant.options[0]}</span>
+                  </span>
+                  <div className="flex flex-wrap gap-2">
+                    {variant.options.map((opt) => {
+                      const isSelected = (selectedVariants[variant.name] || variant.options[0]) === opt;
+                      return (
+                        <button
+                          key={opt}
+                          type="button"
+                          onClick={() => setSelectedVariants((prev) => ({ ...prev, [variant.name]: opt }))}
+                          className={`px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
+                            isSelected
+                              ? 'bg-[#D4AF37] text-[#0B0B0B] border-[#D4AF37]'
+                              : 'bg-[#0B0B0B] text-neutral-300 border-white/15 hover:border-[#D4AF37]/50'
+                          }`}
+                        >
+                          {opt}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Key Features */}
           {product.features.length > 0 && (
             <div className="space-y-2.5">
-              <h2 className="text-sm font-bold text-white">مميزات الاشتراك:</h2>
+              <h2 className="text-sm font-bold text-white">أبرز المميزات:</h2>
               <ul className="space-y-2">
                 {product.features.map((feat, idx) => (
                   <li key={idx} className="flex items-center gap-2.5 text-sm text-neutral-300">
@@ -203,10 +306,42 @@ export function ProductDetailPage({ slug }: { slug: string }) {
             </div>
           )}
 
-          {/* Delivery note */}
-          <div className="p-4 rounded-xl bg-[#0B0B0B] border border-white/10 flex items-start gap-3 text-xs text-neutral-300">
-            <ShieldCheck className="w-4 h-4 text-[#D4AF37] shrink-0 mt-0.5" />
-            <span>{product.deliveryNoteAr}</span>
+          {/* Technical Specifications Table */}
+          {product.specs && product.specs.length > 0 && (
+            <div className="space-y-2.5">
+              <h2 className="text-sm font-bold text-white">المواصفات الفنية:</h2>
+              <div className="rounded-xl border border-white/10 overflow-hidden bg-[#0B0B0B]">
+                <table className="w-full text-xs sm:text-sm text-right">
+                  <tbody className="divide-y divide-white/10">
+                    {product.specs.map((spec, idx) => (
+                      <tr key={`${spec.label}-${idx}`}>
+                        <th className="py-2.5 px-4 font-semibold text-neutral-400 bg-white/[0.02] w-2/5">
+                          {spec.label}
+                        </th>
+                        <td className="py-2.5 px-4 text-white">{spec.value}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* Shipping & COD Notes */}
+          <div className="space-y-2.5">
+            <div className="p-4 rounded-xl bg-[#0B0B0B] border border-white/10 flex items-start gap-3 text-xs text-neutral-300">
+              <Truck className="w-4 h-4 text-[#D4AF37] shrink-0 mt-0.5" />
+              <span>
+                {product.deliveryNoteAr || 'يتم احتساب تكلفة الشحن تلقائياً عند إتمام الطلب وفقاً لمحافظتك.'}
+                {shippingConfig.freeShippingEnabled && shippingConfig.freeShippingThreshold > 0
+                  ? ` (شحن مجاني للطلبات فوق ${formatEGP(shippingConfig.freeShippingThreshold)})`
+                  : ''}
+              </span>
+            </div>
+            <div className="p-3.5 rounded-xl bg-[#0B0B0B] border border-white/10 flex items-center gap-3 text-xs text-neutral-300">
+              <ShieldCheck className="w-4 h-4 text-[#D4AF37] shrink-0" />
+              <span>الدفع عند الاستلام (كاش للمندوب) + ضمان استبدال 14 يوماً</span>
+            </div>
           </div>
 
           {/* Quantity & Actions */}
@@ -224,7 +359,7 @@ export function ProductDetailPage({ slug }: { slug: string }) {
                 <span className="px-4 text-sm font-mono-num font-bold text-white">{qty}</span>
                 <button
                   type="button"
-                  onClick={() => setQty((q) => Math.min(10, q + 1))}
+                  onClick={() => setQty((q) => Math.min(maxSelectableQty, q + 1))}
                   className="p-2.5 text-neutral-300 hover:text-white cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
@@ -237,7 +372,7 @@ export function ProductDetailPage({ slug }: { slug: string }) {
                 type="button"
                 disabled={!available}
                 onClick={() => {
-                  addToCart(product.id, qty, false);
+                  addToCart(product.id, qty, false, selectedOptionString);
                   navigate('/checkout');
                 }}
                 className="flex-1 px-6 py-3.5 bg-[#D4AF37] text-[#0B0B0B] text-sm font-bold rounded-xl hover:bg-[#E5C158] transition-colors disabled:opacity-40 cursor-pointer"
@@ -247,7 +382,7 @@ export function ProductDetailPage({ slug }: { slug: string }) {
               <button
                 type="button"
                 disabled={!available}
-                onClick={() => addToCart(product.id, qty, true)}
+                onClick={() => addToCart(product.id, qty, true, selectedOptionString)}
                 className="flex-1 inline-flex items-center justify-center gap-2 px-6 py-3.5 border border-white/15 text-white text-sm font-semibold rounded-xl hover:border-[#D4AF37]/50 hover:text-[#D4AF37] transition-colors disabled:opacity-40 cursor-pointer"
               >
                 <ShoppingCart className="w-4 h-4" />
@@ -275,7 +410,7 @@ export function ProductDetailPage({ slug }: { slug: string }) {
         <div className="lg:col-span-7 space-y-5">
           <h2 className="text-xl font-bold text-white">تقييمات العملاء ({productReviews.length})</h2>
           {productReviews.length === 0 ? (
-            <p className="text-sm text-neutral-400">لا توجد تقييمات منشورة لهذا الاشتراك بعد. كن أول من يقيّمه.</p>
+            <p className="text-sm text-neutral-400">لا توجد تقييمات منشورة لهذا المنتج بعد. كن أول من يقيّمه.</p>
           ) : (
             <div className="space-y-4">
               {productReviews.map((r) => (
@@ -316,7 +451,7 @@ export function ProductDetailPage({ slug }: { slug: string }) {
               rows={3}
               value={comment}
               onChange={(e) => setComment(e.target.value)}
-              placeholder="شارك تجربتك مع هذا الاشتراك..."
+              placeholder="شارك تجربتك مع هذا المنتج وجودة التغليف والشحن..."
               className="w-full bg-[#0B0B0B] border border-white/15 rounded-xl p-3 text-sm text-white placeholder:text-neutral-500 focus:outline-none focus:border-[#D4AF37]"
             />
             <button

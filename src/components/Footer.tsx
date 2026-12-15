@@ -4,14 +4,84 @@ import { useStore } from '../context/StoreContext';
 import { trackConversionEvent } from '../lib/analytics';
 import { buildWhatsAppUrl, getActiveWhatsAppContacts, sanitizeHref } from '../lib/validation';
 
+const CORE_DEPARTMENT_ORDER = [
+  { slug: 'electronics', labelAr: 'الإلكترونيات' },
+  { slug: 'mobile-accessories', labelAr: 'إكسسوارات الموبايل' },
+  { slug: 'audio-smartwatches', labelAr: 'السماعات والساعات الذكية' },
+  { slug: 'home-appliances', labelAr: 'الأجهزة المنزلية' },
+  { slug: 'clothing', labelAr: 'الملابس' },
+];
+
 export function Footer() {
-  const { settings, whatsappNumbers, categories, navigate } = useStore();
+  const { settings, whatsappNumbers, categories, products, ebooks, catalogLoading, navigate } =
+    useStore();
   const year = new Date().getFullYear();
 
   const whatsappContacts = getActiveWhatsAppContacts(settings.whatsappNumber, whatsappNumbers);
 
+  const activeNonEmptyCategories = categories.filter((cat) => {
+    if (!cat.isActive) return false;
+    return products.some(
+      (prod) => prod.categoryId === cat.id || prod.categoryId === cat.slug
+    );
+  });
+
+  const departmentLinks: Array<{ id: string; label: string; path: string }> = [];
+  const usedCategoryIds = new Set<string>();
+
+  for (const core of CORE_DEPARTMENT_ORDER) {
+    const matched = activeNonEmptyCategories.find(
+      (c) =>
+        c.slug === core.slug ||
+        c.id === core.slug ||
+        c.nameAr.trim() === core.labelAr
+    );
+    if (matched) {
+      usedCategoryIds.add(matched.id);
+      departmentLinks.push({
+        id: matched.id,
+        label: matched.nameAr,
+        path: `/category/${matched.slug}`,
+      });
+    }
+  }
+
+  for (const cat of activeNonEmptyCategories) {
+    if (!usedCategoryIds.has(cat.id)) {
+      departmentLinks.push({
+        id: cat.id,
+        label: cat.nameAr,
+        path: `/category/${cat.slug}`,
+      });
+    }
+  }
+
+  if (ebooks.some((b) => b.isPublished)) {
+    departmentLinks.push({
+      id: 'ebooks',
+      label: 'الكتب الإلكترونية',
+      path: '/ebooks',
+    });
+  }
+
+  if (products.some((p) => p.originalPrice > p.discountedPrice)) {
+    departmentLinks.push({
+      id: 'offers',
+      label: 'العروض والخصومات',
+      path: '/products?offers=true',
+    });
+  }
+
+  if (products.length > 0) {
+    departmentLinks.push({
+      id: 'all-products',
+      label: 'جميع المنتجات',
+      path: '/products',
+    });
+  }
+
   return (
-    <footer className="bg-[#080808] border-t border-white/10 mt-20">
+    <footer className="bg-[#101010] border-t border-white/10 mt-20">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-10">
           {/* Brand */}
@@ -20,11 +90,11 @@ export function Footer() {
               {settings.storeName || 'MemoStore'}
             </span>
             <p className="text-sm text-neutral-400 leading-relaxed">
-              منصة مصرية متخصصة في توفير الاشتراكات الرقمية والبرامج الأصلية بالجنيه المصري، مع تأكيد دفع يدوي آمن وتسليم موثوق.
+              متجر إلكتروني متكامل في مصر لبيع الإلكترونيات، إكسسوارات الموبايل، السماعات والساعات الذكية، الأجهزة المنزلية، الملابس العصرية، والكتب الإلكترونية.
             </p>
             <div className="flex items-center gap-2 text-xs text-neutral-300">
               <ShieldCheck className="w-4 h-4 text-[#D4AF37] shrink-0" />
-              <span>ضمان كامل طوال مدة الاشتراك</span>
+              <span>الدفع عند الاستلام + ضمان استبدال 14 يوماً</span>
             </div>
           </div>
 
@@ -39,12 +109,17 @@ export function Footer() {
               </li>
               <li>
                 <button type="button" onClick={() => navigate('/products')} className="hover:text-[#D4AF37] transition-colors cursor-pointer">
-                  جميع الاشتراكات
+                  جميع المنتجات
+                </button>
+              </li>
+              <li>
+                <button type="button" onClick={() => navigate('/products?offers=true')} className="hover:text-[#D4AF37] transition-colors cursor-pointer">
+                  العروض والخصومات
                 </button>
               </li>
               <li>
                 <button type="button" onClick={() => navigate('/track-order')} className="hover:text-[#D4AF37] transition-colors cursor-pointer">
-                  تتبع حالة الطلب
+                  تتبع الشحنة والطلب
                 </button>
               </li>
               <li>
@@ -58,11 +133,6 @@ export function Footer() {
                 </button>
               </li>
               <li>
-                <button type="button" onClick={() => navigate('/wishlist')} className="hover:text-[#D4AF37] transition-colors cursor-pointer">
-                  المفضلة
-                </button>
-              </li>
-              <li>
                 <button type="button" onClick={() => navigate('/contact')} className="hover:text-[#D4AF37] transition-colors cursor-pointer">
                   تواصل معنا
                 </button>
@@ -72,20 +142,27 @@ export function Footer() {
 
           {/* Categories */}
           <div>
-            <h3 className="text-sm font-semibold text-white mb-4">الأقسام</h3>
-            <ul className="space-y-2.5 text-sm text-neutral-400">
-              {categories.filter((c) => c.isActive).slice(0, 6).map((cat) => (
-                <li key={cat.id}>
-                  <button
-                    type="button"
-                    onClick={() => navigate(`/products?cat=${cat.slug}`)}
-                    className="hover:text-[#D4AF37] transition-colors cursor-pointer"
-                  >
-                    {cat.nameAr}
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <h3 className="text-sm font-semibold text-[#C9A227] mb-4">أقسام المتجر</h3>
+            {!catalogLoading && departmentLinks.length === 0 ? (
+              <p className="text-sm text-neutral-400">لا توجد أقسام متاحة حالياً</p>
+            ) : (
+              <ul className="space-y-2.5 text-sm text-neutral-200">
+                {departmentLinks.map((dept) => (
+                  <li key={dept.id}>
+                    <a
+                      href={dept.path}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        navigate(dept.path);
+                      }}
+                      className="text-neutral-200 hover:text-[#C9A227] transition-colors cursor-pointer"
+                    >
+                      {dept.label}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
 
           {/* Contact & Social */}
@@ -105,7 +182,7 @@ export function Footer() {
                     key={c.id}
                     href={buildWhatsAppUrl(
                       c.phoneNumber,
-                      `مرحباً ${c.labelAr} في ${settings.storeName || 'MemoStore'}، أرغب في الاستفسار عن الاشتراكات المتاحة.`
+                      `مرحباً ${c.labelAr} في ${settings.storeName || 'MemoStore'}، أرغب في الاستفسار عن المنتجات المتاحة.`
                     )}
                     target="_blank"
                     rel="noopener noreferrer"
@@ -133,7 +210,7 @@ export function Footer() {
                     onClick={() => navigate('/policies?tab=refund')}
                     className="hover:text-[#D4AF37] transition-colors cursor-pointer"
                   >
-                    سياسة الاسترجاع والضمان
+                    سياسة الاستبدال والاسترجاع 14 يوماً
                   </button>
                 </li>
                 <li>
@@ -160,7 +237,7 @@ export function Footer() {
                     onClick={() => navigate('/policies?tab=delivery')}
                     className="hover:text-[#D4AF37] transition-colors cursor-pointer"
                   >
-                    سياسة التسليم الرقمي
+                    سياسة الشحن والتوصيل
                   </button>
                 </li>
               </ul>
@@ -188,7 +265,7 @@ export function Footer() {
 
         <div className="mt-12 pt-6 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-neutral-500">
           <p>© {year} {settings.storeName || 'MemoStore'}. جميع الحقوق محفوظة في جمهورية مصر العربية.</p>
-          <p>الدفع بالجنيه المصري (EGP) · فودافون كاش · إنستاباي</p>
+          <p>الدفع عند الاستلام للمنتجات المادية · تحميل آمن للكتب الإلكترونية · شحن لجميع المحافظات</p>
         </div>
       </div>
     </footer>

@@ -14,7 +14,7 @@
     },
     "Category": {
       "title": "Category",
-      "description": "Digital product category in MemoStore.",
+      "description": "Product category in MemoStore.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-z0-9\\-]+$" },
@@ -23,6 +23,7 @@
         "slug": { "type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[a-z0-9\\-]+$" },
         "descriptionAr": { "type": "string", "minLength": 0, "maxLength": 300 },
         "imageUrl": { "type": "string", "minLength": 0, "maxLength": 300000 },
+        "subcategories": { "type": "array" },
         "sortOrder": { "type": "number" },
         "isActive": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -32,7 +33,7 @@
     },
     "Product": {
       "title": "Product",
-      "description": "Public digital subscription or software product listing (no private credentials).",
+      "description": "Public dropshipping or store product listing.",
       "type": "object",
       "properties": {
         "nameAr": { "type": "string", "minLength": 2, "maxLength": 140 },
@@ -41,16 +42,21 @@
         "shortDescAr": { "type": "string", "minLength": 4, "maxLength": 300 },
         "fullDescAr": { "type": "string", "minLength": 4, "maxLength": 4000 },
         "categoryId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-z0-9\\-]+$" },
+        "subcategory": { "type": "string", "minLength": 0, "maxLength": 80 },
         "durationLabel": { "type": "string", "minLength": 2, "maxLength": 60 },
         "originalPrice": { "type": "number" },
         "discountedPrice": { "type": "number" },
+        "costPrice": { "type": "number" },
         "stockCount": { "type": "number" },
         "inStock": { "type": "boolean" },
         "isFeatured": { "type": "boolean" },
         "isBestSeller": { "type": "boolean" },
         "imageUrl": { "type": "string", "minLength": 0, "maxLength": 300000 },
+        "images": { "type": "array" },
         "logoKey": { "type": "string", "minLength": 1, "maxLength": 40 },
         "features": { "type": "array" },
+        "specs": { "type": "array" },
+        "variants": { "type": "array" },
         "deliveryNoteAr": { "type": "string", "minLength": 2, "maxLength": 300 },
         "salesCount": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -124,7 +130,7 @@
     },
     "Order": {
       "title": "Order",
-      "description": "Customer order record with manual payment verification status.",
+      "description": "Customer order record supporting COD, manual payment verification, and dropshipping shipment tracking.",
       "type": "object",
       "properties": {
         "orderNumber": { "type": "string", "minLength": 5, "maxLength": 40, "pattern": "^[A-Z0-9\\-]+$" },
@@ -132,15 +138,23 @@
         "customerName": { "type": "string", "minLength": 2, "maxLength": 100 },
         "customerEmail": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
         "customerPhone": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "shippingGovernorate": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "shippingCity": { "type": "string", "minLength": 0, "maxLength": 100 },
+        "shippingAddress": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "shippingNotes": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "shippingCost": { "type": "number" },
+        "courierName": { "type": "string", "minLength": 0, "maxLength": 100 },
+        "trackingNumber": { "type": "string", "minLength": 0, "maxLength": 100 },
         "items": { "type": "array" },
         "subtotal": { "type": "number" },
         "discountAmount": { "type": "number" },
         "couponCode": { "type": "string", "minLength": 0, "maxLength": 32 },
         "totalAmount": { "type": "number" },
-        "paymentMethod": { "type": "string", "enum": ["vodafone_cash", "instapay", "e_wallet", "manual_transfer"] },
+        "paymentMethod": { "type": "string", "enum": ["cash_on_delivery", "vodafone_cash", "instapay", "e_wallet", "manual_transfer"] },
         "paymentWalletNumber": { "type": "string", "minLength": 0, "maxLength": 40 },
         "paymentReference": { "type": "string", "minLength": 0, "maxLength": 120 },
-        "status": { "type": "string", "enum": ["awaiting_payment", "payment_submitted", "payment_verified", "delivered", "cancelled"] },
+        "ebookDeliveryMethod": { "type": "string", "enum": ["account_library", "whatsapp_and_library"] },
+        "status": { "type": "string", "enum": ["new", "confirming", "confirmed", "preparing", "awaiting_payment", "payment_submitted", "payment_verified", "shipped", "delivered", "cancelled"] },
         "adminNote": { "type": "string", "minLength": 0, "maxLength": 500 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -279,7 +293,7 @@
       "properties": {
         "id": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "nameAr": { "type": "string", "minLength": 2, "maxLength": 80 },
-        "providerType": { "type": "string", "enum": ["vodafone_cash", "instapay", "e_wallet", "manual_transfer"] },
+        "providerType": { "type": "string", "enum": ["cash_on_delivery", "vodafone_cash", "instapay", "e_wallet", "manual_transfer"] },
         "accountLabelAr": { "type": "string", "minLength": 2, "maxLength": 80 },
         "accountValue": { "type": "string", "minLength": 2, "maxLength": 120 },
         "instructionsAr": { "type": "string", "minLength": 0, "maxLength": 400 },
@@ -327,6 +341,11 @@
         "showProductsSection": { "type": "boolean" },
         "productsTitleAr": { "type": "string", "minLength": 2, "maxLength": 120 },
         "productsSubtitleAr": { "type": "string", "minLength": 0, "maxLength": 240 },
+        "showBestSellersSection": { "type": "boolean" },
+        "showNewestSection": { "type": "boolean" },
+        "showOffersSection": { "type": "boolean" },
+        "showEbooksSection": { "type": "boolean" },
+        "sectionOrder": { "type": "array" },
         "showWhyUsSection": { "type": "boolean" },
         "showReviewsSection": { "type": "boolean" },
         "showFaqsSection": { "type": "boolean" },
@@ -353,6 +372,7 @@
         "description": { "type": "string", "minLength": 2, "maxLength": 4000 },
         "author": { "type": "string", "minLength": 2, "maxLength": 100 },
         "category": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "pageCount": { "type": "number" },
         "price": { "type": "number" },
         "discountPrice": { "type": "number" },
         "coverImageUrl": { "type": "string", "minLength": 0, "maxLength": 300000 },
@@ -412,6 +432,36 @@
         "grantedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ebookId", "userId", "orderId", "orderNumber", "grantedByUid", "grantedAt"]
+    },
+    "ShippingZone": {
+      "title": "ShippingZone",
+      "description": "Governorate or area shipping rate configured by admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nameAr": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "regionAr": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "shippingCost": { "type": "number" },
+        "etaDays": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "isActive": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "nameAr", "regionAr", "shippingCost", "etaDays", "isActive", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "ShippingConfig": {
+      "title": "ShippingConfig",
+      "description": "Storewide shipping configuration managed by admin.",
+      "type": "object",
+      "properties": {
+        "freeShippingEnabled": { "type": "boolean" },
+        "freeShippingThreshold": { "type": "number" },
+        "defaultShippingCost": { "type": "number" },
+        "notesAr": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["freeShippingEnabled", "freeShippingThreshold", "defaultShippingCost", "notesAr", "updatedAt"]
     }
   },
   "firestore": {
@@ -502,6 +552,14 @@
     "/homepageConfigs/{configId}": {
       "schema": { "$ref": "#/entities/HomepageConfig" },
       "description": "Homepage hero banner and section configuration document (main)."
+    },
+    "/shippingZones/{zoneId}": {
+      "schema": { "$ref": "#/entities/ShippingZone" },
+      "description": "Governorate or area shipping rates configured by admin."
+    },
+    "/shippingConfigs/{configId}": {
+      "schema": { "$ref": "#/entities/ShippingConfig" },
+      "description": "Global shipping configuration document (main)."
     }
   }
 }

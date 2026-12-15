@@ -8,6 +8,7 @@ import { clampStr, toSlug } from '../../lib/validation';
 import { PaymentGateway, PaymentMethod, SCHEMA_LIMITS } from '../../types';
 
 const PROVIDER_LABELS: Record<PaymentMethod, string> = {
+  cash_on_delivery: 'الدفع عند الاستلام (COD)',
   vodafone_cash: 'فودافون كاش',
   instapay: 'إنستاباي (InstaPay)',
   e_wallet: 'محفظة إلكترونية',
@@ -137,7 +138,7 @@ export function AdminGatewaysSection() {
         <div>
           <h2 className="text-xl font-bold text-white">إدارة بوابات الدفع</h2>
           <p className="text-xs text-neutral-400 mt-1">
-            أضف وعدّل بوابات الدفع وأرقام المحافظ والحسابات التي تظهر للعملاء في صفحة إتمام الطلب.
+            أضف وعدّل بوابات الدفع عند الاستلام وأرقام المحافظ والحسابات التي تظهر للعملاء في صفحة إتمام الطلب.
           </p>
         </div>
 
@@ -168,7 +169,7 @@ export function AdminGatewaysSection() {
           <Wallet className="w-10 h-10 text-[#D4AF37] mx-auto" />
           <p className="text-base font-bold text-white">لا توجد بوابات دفع مضافة بعد</p>
           <p className="text-xs text-neutral-400 max-w-md mx-auto">
-            يمكنك إضافة فودافون كاش أو إنستاباي أو أي محفظة أو حساب بنكي لتظهر مباشرة للعملاء عند الدفع.
+            يمكنك إضافة الدفع عند الاستلام أو فودافون كاش أو إنستاباي لتظهر مباشرة للعملاء عند الدفع.
           </p>
         </div>
       ) : (
@@ -267,7 +268,7 @@ export function AdminGatewaysSection() {
                   required
                   value={nameAr}
                   onChange={(e) => setNameAr(e.target.value)}
-                  placeholder="مثال: فودافون كاش / اتصالات كاش / إنستاباي"
+                  placeholder="مثال: الدفع عند الاستلام / فودافون كاش / إنستاباي"
                   className="w-full bg-[#0B0B0B] border border-white/15 rounded-xl px-3 py-2 text-white"
                 />
               </div>
@@ -277,9 +278,19 @@ export function AdminGatewaysSection() {
                   <label className="text-xs text-neutral-400">تصنيف البوابة *</label>
                   <select
                     value={providerType}
-                    onChange={(e) => setProviderType(e.target.value as PaymentMethod)}
+                    onChange={(e) => {
+                      const next = e.target.value as PaymentMethod;
+                      setProviderType(next);
+                      if (!editingId && next === 'cash_on_delivery') {
+                        if (!nameAr.trim()) setNameAr('الدفع عند الاستلام (COD)');
+                        setAccountLabelAr('طريقة السداد عند الاستلام');
+                        if (!accountValue.trim()) setAccountValue('نقداً لمندوب الشحن عند الاستلام');
+                        setInstructionsAr('ادفع قيمة الطلب نقداً لمندوب التوصيل بعد استلام الشحنة ومراجعتها.');
+                      }
+                    }}
                     className="w-full bg-[#0B0B0B] border border-white/15 rounded-xl px-3 py-2 text-white"
                   >
+                    <option value="cash_on_delivery">الدفع عند الاستلام (COD)</option>
                     <option value="vodafone_cash">فودافون كاش</option>
                     <option value="instapay">إنستاباي (InstaPay)</option>
                     <option value="e_wallet">محفظة إلكترونية</option>

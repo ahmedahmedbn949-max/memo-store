@@ -1,11 +1,17 @@
 export type OrderStatus =
+  | 'new'
+  | 'confirming'
+  | 'confirmed'
+  | 'preparing'
   | 'awaiting_payment'
   | 'payment_submitted'
   | 'payment_verified'
+  | 'shipped'
   | 'delivered'
   | 'cancelled';
 
 export type PaymentMethod =
+  | 'cash_on_delivery'
   | 'vodafone_cash'
   | 'instapay'
   | 'e_wallet'
@@ -29,6 +35,17 @@ export const SCHEMA_LIMITS = {
   GATEWAY_NAME_MAX: 80,
   GATEWAY_ACCOUNT_MAX: 120,
   GATEWAY_INSTRUCTIONS_MAX: 400,
+  SHIPPING_GOV_MAX: 80,
+  SHIPPING_CITY_MAX: 100,
+  SHIPPING_ADDRESS_MAX: 300,
+  SHIPPING_NOTES_MAX: 300,
+  COURIER_NAME_MAX: 100,
+  TRACKING_NUMBER_MAX: 100,
+  PRODUCT_IMAGES_MAX: 6,
+  SPECS_MAX: 20,
+  VARIANTS_MAX: 4,
+  SHIPPING_ZONE_NAME_MAX: 80,
+  SHIPPING_ETA_MAX: 60,
 } as const;
 
 export const ID_REGEX = /^[a-zA-Z0-9_-]+$/;
@@ -43,10 +60,21 @@ export interface Category {
   slug: string;
   descriptionAr: string;
   imageUrl: string;
+  subcategories?: string[];
   sortOrder: number;
   isActive: boolean;
   createdAt?: unknown;
   updatedAt?: unknown;
+}
+
+export interface ProductSpec {
+  label: string;
+  value: string;
+}
+
+export interface ProductVariant {
+  name: string;
+  options: string[];
 }
 
 export interface Product {
@@ -57,16 +85,21 @@ export interface Product {
   shortDescAr: string;
   fullDescAr: string;
   categoryId: string;
+  subcategory?: string;
   durationLabel: string;
   originalPrice: number;
   discountedPrice: number;
+  costPrice?: number;
   stockCount: number;
   inStock: boolean;
   isFeatured: boolean;
   isBestSeller: boolean;
   imageUrl: string;
+  images?: string[];
   logoKey: string;
   features: string[];
+  specs?: ProductSpec[];
+  variants?: ProductVariant[];
   deliveryNoteAr: string;
   salesCount: number;
   createdAt?: unknown;
@@ -128,6 +161,13 @@ export interface Order {
   customerName: string;
   customerEmail: string;
   customerPhone: string;
+  shippingGovernorate?: string;
+  shippingCity?: string;
+  shippingAddress?: string;
+  shippingNotes?: string;
+  shippingCost?: number;
+  courierName?: string;
+  trackingNumber?: string;
   items: OrderItem[];
   subtotal: number;
   discountAmount: number;
@@ -136,6 +176,7 @@ export interface Order {
   paymentMethod: PaymentMethod;
   paymentWalletNumber: string;
   paymentReference: string;
+  ebookDeliveryMethod?: 'account_library' | 'whatsapp_and_library';
   status: OrderStatus;
   adminNote: string;
   createdAt?: unknown;
@@ -232,6 +273,27 @@ export interface ContactMessage {
 export interface CartItem {
   productId: string;
   quantity: number;
+  selectedOption?: string;
+}
+
+export interface ShippingZone {
+  id: string;
+  nameAr: string;
+  regionAr: string;
+  shippingCost: number;
+  etaDays: string;
+  isActive: boolean;
+  sortOrder: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface ShippingConfig {
+  freeShippingEnabled: boolean;
+  freeShippingThreshold: number;
+  defaultShippingCost: number;
+  notesAr: string;
+  updatedAt?: unknown;
 }
 
 export interface PaymentGateway {
@@ -258,6 +320,16 @@ export interface WhatsAppNumberItem {
   updatedAt?: unknown;
 }
 
+export type HomepageSectionKey =
+  | 'categories'
+  | 'bestsellers'
+  | 'newest'
+  | 'offers'
+  | 'ebooks'
+  | 'whyUs'
+  | 'reviews'
+  | 'faqs';
+
 export interface HomepageConfig {
   heroEyebrowAr: string;
   heroTitleAr: string;
@@ -275,6 +347,11 @@ export interface HomepageConfig {
   showProductsSection: boolean;
   productsTitleAr: string;
   productsSubtitleAr: string;
+  showBestSellersSection?: boolean;
+  showNewestSection?: boolean;
+  showOffersSection?: boolean;
+  showEbooksSection?: boolean;
+  sectionOrder?: HomepageSectionKey[];
   showWhyUsSection: boolean;
   showReviewsSection: boolean;
   showFaqsSection: boolean;
@@ -296,6 +373,7 @@ export interface Ebook {
   description: string;
   author: string;
   category: string;
+  pageCount?: number;
   price: number;
   discountPrice: number;
   coverImageUrl: string;

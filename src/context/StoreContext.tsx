@@ -32,7 +32,9 @@ import {
 } from '../firebase';
 import { initMarketingTrackers, trackConversionEvent } from '../lib/analytics';
 import { getArabicAuthErrorMessage, getFirebaseAuthErrorCode } from '../lib/authErrors';
-import { HERO_IMAGE_PATH } from '../lib/seedData';
+import { getCartLineKey } from '../lib/cartUtils';
+import { DROPSHIPPING_HOMEPAGE_CONFIG } from '../lib/seedData';
+import { isLegacySubscriptionCategory, isLegacySubscriptionProduct } from '../lib/validation';
 import type {
   Banner,
   CartItem,
@@ -46,6 +48,8 @@ import type {
   PaymentGateway,
   Product,
   Review,
+  ShippingConfig,
+  ShippingZone,
   StoreSettings,
   UserNotification,
   UserProfile,
@@ -60,11 +64,11 @@ export interface ToastMessage {
 
 const DEFAULT_SETTINGS: StoreSettings = {
   storeName: 'MemoStore',
-  announcementAr: 'اشتراكات رقمية موثوقة في مصر — دفع سهل عبر فودافون كاش وإنستاباي',
+  announcementAr: 'أهلاً بك في MemoStore — إلكترونيات وإكسسوارات وأجهزة منزلية مع الدفع عند الاستلام',
   showAnnouncement: false,
   vodafoneCashNumber: '01000000000',
   instaPayHandle: 'memostore@instapay',
-  otherWalletsInfo: 'اتصالات كاش / أورنج كاش / WE Pay',
+  otherWalletsInfo: 'الدفع عند الاستلام هو وسيلة الدفع الأساسية لجميع الطلبات.',
   whatsappNumber: '201000000000',
   supportEmail: 'support@memostore.eg',
   facebookUrl: '',
@@ -74,32 +78,14 @@ const DEFAULT_SETTINGS: StoreSettings = {
   metaPixelId: '',
 };
 
-export const DEFAULT_HOMEPAGE_CONFIG: HomepageConfig = {
-  heroEyebrowAr: 'الاشتراكات الرقمية الموثوقة في مصر · الدفع بالجنيه المصري',
-  heroTitleAr: 'كل خدماتك واشتراكاتك الرقمية في مكان واحد',
-  heroSubtitleAr:
-    'احصل على اشتراكات الذكاء الاصطناعي، برامج التصميم، أدوات الإنتاجية ومنصات الترفيه الأصلية في مصر بأسعار تنافسية، مع دفع مرن عبر فودافون كاش وإنستاباي وتسليم رقمي موثوق.',
-  heroPrimaryCtaAr: 'تسوق الآن',
-  heroPrimaryCtaUrl: '/products',
-  heroSecondaryCtaAr: 'تتبع طلبك',
-  heroSecondaryCtaUrl: '/track-order',
-  heroImageUrl: HERO_IMAGE_PATH,
-  showHeroSection: true,
-  showPromoBanners: true,
-  showCategoriesSection: true,
-  categoriesTitleAr: 'أقسام الاشتراكات الرقمية',
-  categoriesSubtitleAr: 'اختر الفئة المناسبة لعملك أو دراستك أو ترفيهك',
-  showProductsSection: true,
-  productsTitleAr: 'مختارات MemoStore',
-  productsSubtitleAr: 'أشهر الاشتراكات المفعلة يومياً لعملائنا في جميع المحافظات',
-  showWhyUsSection: true,
-  showReviewsSection: true,
-  showFaqsSection: true,
-  showContactCtaSection: true,
-  contactCtaTitleAr: 'تحتاج مساعدة في اختيار الاشتراك المناسب؟',
-  contactCtaSubtitleAr:
-    'تواصل معنا مباشرة عبر نموذج التواصل أو واتساب وسيساعدك فريق MemoStore في ترشيح الخطة الأنسب لاستخدامك.',
+const DEFAULT_SHIPPING_CONFIG: ShippingConfig = {
+  freeShippingEnabled: false,
+  freeShippingThreshold: 0,
+  defaultShippingCost: 0,
+  notesAr: 'يتم احتساب تكلفة الشحن وفقاً لأسعار المحافظات المحددة في لوحة الإدارة.',
 };
+
+export const DEFAULT_HOMEPAGE_CONFIG: HomepageConfig = DROPSHIPPING_HOMEPAGE_CONFIG;
 
 interface StoreContextValue {
   user: User | null;
@@ -111,12 +97,16 @@ interface StoreContextValue {
   userProfile: UserProfile | null;
   categories: Category[];
   products: Product[];
+  allCategories: Category[];
+  allProducts: Product[];
   ebooks: Ebook[];
   banners: Banner[];
   faqs: FaqItem[];
   reviews: Review[];
   paymentGateways: PaymentGateway[];
   whatsappNumbers: WhatsAppNumberItem[];
+  shippingZones: ShippingZone[];
+  shippingConfig: ShippingConfig;
   orders: Order[];
   wishlistIds: string[];
   libraryItems: LibraryEntitlement[];
@@ -133,9 +123,9 @@ interface StoreContextValue {
   navigate: (path: string) => void;
   signInWithGoogle: () => Promise<void>;
   logout: () => Promise<void>;
-  addToCart: (productId: string, quantity?: number, openDrawer?: boolean) => void;
-  removeFromCart: (productId: string) => void;
-  updateCartQuantity: (productId: string, quantity: number) => void;
+  addToCart: (productId: string, quantity?: number, openDrawer?: boolean, selectedOption?: string) => void;
+  removeFromCart: (productId: string, selectedOption?: string) => void;
+  updateCartQuantity: (productId: string, quantity: number, selectedOption?: string) => void;
   clearCart: () => void;
   applyCouponCode: (code: string) => Promise<void>;
   removeCoupon: () => void;
@@ -158,14 +148,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const authInFlightRef = useRef(false);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
 
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
+  const [rawCategories, setRawCategories] = useState<Category[]>([]);
+  const [rawProducts, setRawProducts] = useState<Product[]>([]);
   const [ebooks, setEbooks] = useState<Ebook[]>([]);
   const [banners, setBanners] = useState<Banner[]>([]);
   const [faqs, setFaqs] = useState<FaqItem[]>([]);
   const [reviews, setReviews] = useState<Review[]>([]);
   const [paymentGateways, setPaymentGateways] = useState<PaymentGateway[]>([]);
   const [whatsappNumbers, setWhatsappNumbers] = useState<WhatsAppNumberItem[]>([]);
+  const [shippingZones, setShippingZones] = useState<ShippingZone[]>([]);
+  const [shippingConfig, setShippingConfig] = useState<ShippingConfig>(DEFAULT_SHIPPING_CONFIG);
   const [orders, setOrders] = useState<Order[]>([]);
   const [wishlistIds, setWishlistIds] = useState<string[]>([]);
   const [libraryItems, setLibraryItems] = useState<LibraryEntitlement[]>([]);
@@ -256,6 +248,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       .catch((err) => {
         if (!active) return;
         const code = getFirebaseAuthErrorCode(err);
+        if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+          return;
+        }
         console.error('[MemoStore Auth Redirect Error]', {
           code: code || 'unknown',
           hostname: typeof window !== 'undefined' ? window.location.hostname : '',
@@ -321,7 +316,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const unsubCats = onSnapshot(
       query(collection(db, 'categories'), orderBy('sortOrder', 'asc')),
       (snap) => {
-        setCategories(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Category, 'id'>) })));
+        setRawCategories(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Category, 'id'>) })));
         loadedCats = true;
         markReady();
       },
@@ -335,7 +330,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const unsubProds = onSnapshot(
       query(collection(db, 'products'), orderBy('salesCount', 'desc')),
       (snap) => {
-        setProducts(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Product, 'id'>) })));
+        setRawProducts(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Product, 'id'>) })));
         loadedProds = true;
         markReady();
       },
@@ -411,6 +406,31 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }
     );
 
+    const unsubShippingZones = onSnapshot(
+      query(collection(db, 'shippingZones'), orderBy('sortOrder', 'asc')),
+      (snap) => {
+        setShippingZones(
+          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ShippingZone, 'id'>) }))
+        );
+      },
+      (err) => logFirestoreError(err, OperationType.LIST, 'shippingZones')
+    );
+
+    const unsubShippingConfig = onSnapshot(
+      doc(db, 'shippingConfigs', 'main'),
+      (snap) => {
+        if (snap.exists()) {
+          setShippingConfig({
+            ...DEFAULT_SHIPPING_CONFIG,
+            ...(snap.data() as Partial<ShippingConfig>),
+          });
+        }
+      },
+      () => {
+        // Keep defaults silently if shipping config doc hasn't been created yet
+      }
+    );
+
     const unsubEbooks = onSnapshot(
       query(collection(db, 'ebooks'), where('isPublished', '==', true)),
       (snap) => {
@@ -436,6 +456,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       unsubWhatsapp();
       unsubSettings();
       unsubHomepageConfig();
+      unsubShippingZones();
+      unsubShippingConfig();
     };
   }, []);
 
@@ -541,6 +563,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       showToast('تم تسجيل الدخول بنجاح', 'success');
     } catch (err) {
       const code = getFirebaseAuthErrorCode(err);
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        setAuthError(null);
+        return;
+      }
+
       console.error('[MemoStore Google Auth Error]', {
         code: code || 'unknown',
         hostname: typeof window !== 'undefined' ? window.location.hostname : '',
@@ -548,9 +575,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         err,
       });
 
+      const inIframe = typeof window !== 'undefined' && window.self !== window.top;
       if (
-        code === 'auth/popup-blocked' ||
-        code === 'auth/operation-not-supported-in-this-environment'
+        !inIframe &&
+        (code === 'auth/popup-blocked' ||
+          code === 'auth/operation-not-supported-in-this-environment')
       ) {
         try {
           showToast('جارٍ التحويل لصفحة تسجيل الدخول عبر جوجل...', 'info');
@@ -589,8 +618,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     showToast('تم تسجيل الخروج', 'info');
   }, [showToast]);
 
+  const categories = useMemo(
+    () => rawCategories.filter((cat) => !isLegacySubscriptionCategory(cat)),
+    [rawCategories]
+  );
+
+  const products = useMemo(
+    () => rawProducts.filter((prod) => !isLegacySubscriptionProduct(prod)),
+    [rawProducts]
+  );
+
   const addToCart = useCallback(
-    (productId: string, quantity = 1, openDrawer = true) => {
+    (productId: string, quantity = 1, openDrawer = true, selectedOption?: string) => {
       const product = products.find((p) => p.id === productId);
       const ebook = !product ? ebooks.find((b) => b.id === productId && b.isPublished) : null;
 
@@ -604,6 +643,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
+      const defaultVariantOption =
+        !selectedOption && product?.variants && product.variants.length > 0
+          ? product.variants
+              .map((v) => v.options?.[0] || '')
+              .filter(Boolean)
+              .join(' · ')
+          : '';
+      const resolvedOption = (selectedOption || defaultVariantOption).trim() || undefined;
+      const targetLineKey = getCartLineKey(productId, resolvedOption);
+
       const itemTitle = product ? product.nameAr : ebook!.title;
       const itemPrice = product
         ? product.discountedPrice
@@ -612,16 +661,24 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         : ebook!.price;
 
       setCart((prev) => {
-        const existing = prev.find((i) => i.productId === productId);
+        const existing = prev.find((i) => getCartLineKey(i.productId, i.selectedOption) === targetLineKey);
         if (existing) {
-          const nextQty = Math.min(10, existing.quantity + quantity);
-          return prev.map((i) => (i.productId === productId ? { ...i, quantity: nextQty } : i));
+          const maxAllow = product ? Math.min(20, Math.max(1, product.stockCount)) : 10;
+          const nextQty = Math.min(maxAllow, existing.quantity + quantity);
+          return prev.map((i) =>
+            getCartLineKey(i.productId, i.selectedOption) === targetLineKey ? { ...i, quantity: nextQty } : i
+          );
         }
         if (prev.length >= 10) {
           showToast('الحد الأقصى للطلب الواحد هو 10 منتجات مختلفة', 'error');
           return prev;
         }
-        return [...prev, { productId, quantity: Math.min(10, quantity) }];
+        return [
+          ...prev,
+          resolvedOption
+            ? { productId, quantity: Math.min(10, quantity), selectedOption: resolvedOption }
+            : { productId, quantity: Math.min(10, quantity) },
+        ];
       });
       trackConversionEvent('add_to_cart', {
         currency: 'EGP',
@@ -634,17 +691,37 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [products, ebooks, showToast]
   );
 
-  const removeFromCart = useCallback((productId: string) => {
-    setCart((prev) => prev.filter((i) => i.productId !== productId));
+  const removeFromCart = useCallback((productId: string, selectedOption?: string) => {
+    const targetKey = getCartLineKey(productId, selectedOption);
+    setCart((prev) =>
+      prev.filter((i) =>
+        selectedOption !== undefined
+          ? getCartLineKey(i.productId, i.selectedOption) !== targetKey
+          : i.productId !== productId
+      )
+    );
   }, []);
 
-  const updateCartQuantity = useCallback((productId: string, quantity: number) => {
+  const updateCartQuantity = useCallback((productId: string, quantity: number, selectedOption?: string) => {
+    const targetKey = getCartLineKey(productId, selectedOption);
     if (quantity <= 0) {
-      setCart((prev) => prev.filter((i) => i.productId !== productId));
+      setCart((prev) =>
+        prev.filter((i) =>
+          selectedOption !== undefined
+            ? getCartLineKey(i.productId, i.selectedOption) !== targetKey
+            : i.productId !== productId
+        )
+      );
       return;
     }
     setCart((prev) =>
-      prev.map((i) => (i.productId === productId ? { ...i, quantity: Math.min(20, quantity) } : i))
+      prev.map((i) => {
+        const match =
+          selectedOption !== undefined
+            ? getCartLineKey(i.productId, i.selectedOption) === targetKey
+            : i.productId === productId;
+        return match ? { ...i, quantity: Math.min(20, quantity) } : i;
+      })
     );
   }, []);
 
@@ -752,6 +829,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [libraryItems]
   );
 
+  // Strip any legacy digital subscription item that may have been persisted in localStorage cart before migration
+  useEffect(() => {
+    if (catalogLoading || rawProducts.length === 0) return;
+    const legacyIds = new Set(
+      rawProducts.filter((p) => isLegacySubscriptionProduct(p)).map((p) => p.id)
+    );
+    if (legacyIds.size === 0) return;
+    setCart((prev) => {
+      const next = prev.filter((item) => !legacyIds.has(item.productId));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [catalogLoading, rawProducts]);
+
   const value: StoreContextValue = {
     user,
     authReady,
@@ -762,12 +852,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     userProfile,
     categories,
     products,
+    allCategories: rawCategories,
+    allProducts: rawProducts,
     ebooks,
     banners,
     faqs,
     reviews,
     paymentGateways,
     whatsappNumbers,
+    shippingZones,
+    shippingConfig,
     orders,
     wishlistIds,
     libraryItems,

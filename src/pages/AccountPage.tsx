@@ -7,7 +7,20 @@ import { useSeoMeta } from '../hooks/useSeoMeta';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { downloadEbookPdf } from '../lib/ebookStorage';
 import { clampStr, formatEGP, formatTimestampAr, isValidEgyptPhone } from '../lib/validation';
-import { SCHEMA_LIMITS } from '../types';
+import { SCHEMA_LIMITS, type OrderStatus } from '../types';
+
+const ACCOUNT_ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
+  new: 'طلب جديد',
+  confirming: 'قيد التأكيد',
+  confirmed: 'تم التأكيد',
+  preparing: 'قيد التجهيز',
+  awaiting_payment: 'بانتظار الدفع',
+  payment_submitted: 'بانتظار المراجعة',
+  payment_verified: 'تم تأكيد الدفع',
+  shipped: 'تم الشحن',
+  delivered: 'تم التسليم',
+  cancelled: 'ملغي',
+};
 
 export function AccountPage() {
   const {
@@ -109,7 +122,7 @@ export function AccountPage() {
           </div>
           <h1 className="text-2xl font-bold text-white">تسجيل الدخول إلى MemoStore</h1>
           <p className="text-sm text-neutral-400 leading-relaxed">
-            سجّل الدخول بحساب جوجل لإدارة ملفك الشخصي، متابعة طلباتك، حفظ المفضلة، واستلام إشعارات التفعيل فوراً.
+            سجّل الدخول بحساب جوجل لإدارة ملفك الشخصي، متابعة شحناتك وطلباتك، حفظ المفضلة، واستلام إشعارات الشحن فوراً.
           </p>
           <button
             type="button"
@@ -237,9 +250,14 @@ export function AccountPage() {
                 className="bg-[#141414] border border-white/10 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
               >
                 <div className="space-y-1">
-                  <span className="font-mono-num font-bold text-[#D4AF37]" dir="ltr">
-                    {ord.orderNumber}
-                  </span>
+                  <div className="flex items-center gap-3 flex-wrap">
+                    <span className="font-mono-num font-bold text-[#D4AF37]" dir="ltr">
+                      {ord.orderNumber}
+                    </span>
+                    <span className="text-xs font-semibold text-neutral-300">
+                      · {ACCOUNT_ORDER_STATUS_LABELS[ord.status] || ord.status}
+                    </span>
+                  </div>
                   <p className="text-xs text-neutral-400">
                     {ord.items.map((i) => `${i.nameAr} × ${i.quantity}`).join(' · ')}
                   </p>

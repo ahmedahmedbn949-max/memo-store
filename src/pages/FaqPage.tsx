@@ -14,7 +14,7 @@ export function FaqPage() {
 
   useSeoMeta({
     title: `الأسئلة الشائعة – ${storeName}`,
-    description: `إجابات شاملة حول طرق الدفع عبر فودافون كاش وإنستاباي، مدة التفعيل، الضمان، وتتبّع الطلبات في ${storeName}.`,
+    description: `إجابات شاملة حول الدفع عند الاستلام، فودافون كاش وإنستاباي، مواعيد الشحن في مصر، التتبع، والاستبدال خلال 14 يوماً في ${storeName}.`,
     canonicalPath: '/faq',
   });
 
@@ -44,7 +44,7 @@ export function FaqPage() {
         </div>
         <h1 className="text-3xl sm:text-4xl font-bold text-white">الأسئلة الشائعة</h1>
         <p className="text-sm sm:text-base text-neutral-400 max-w-2xl mx-auto leading-relaxed">
-          كل ما تحتاج معرفته حول الشراء، الدفع بالجنيه المصري عبر فودافون كاش أو إنستاباي، استلام بيانات الاشتراك، والضمان طوال مدة الباقة.
+          كل ما تحتاج معرفته حول الشحن لجميع محافظات مصر، الدفع عند الاستلام أو إلكترونياً، تتبع البوليصة، وسياسة الاستبدال والاسترجاع.
         </p>
       </div>
 
@@ -55,7 +55,7 @@ export function FaqPage() {
           type="search"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="ابحث عن سؤال (مثال: فودافون كاش، التفعيل، الضمان، تتبع الطلب...)"
+          placeholder="ابحث عن سؤال (مثال: الدفع عند الاستلام، مدة الشحن، الاسترجاع، تتبع الشحنة...)"
           className="w-full bg-[#141414] border border-white/15 rounded-2xl pr-11 pl-4 py-3.5 text-sm text-white placeholder:text-neutral-500 focus:outline-none focus:border-[#D4AF37] transition-colors"
         />
       </div>

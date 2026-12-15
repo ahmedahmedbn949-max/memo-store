@@ -64,6 +64,12 @@ export function EbookCard({ ebook }: { ebook: Ebook }) {
         <div className="flex items-center justify-between gap-2 text-xs text-neutral-400 mb-2">
           <span className="truncate">
             {ebook.category} <span aria-hidden="true">·</span> {ebook.author}
+            {typeof ebook.pageCount === 'number' && ebook.pageCount > 0 && (
+              <>
+                <span aria-hidden="true"> · </span>
+                <span className="tabular-nums">{ebook.pageCount} صفحة</span>
+              </>
+            )}
           </span>
           <span className={`shrink-0 font-medium ${isOwned ? 'text-[#D4AF37]' : 'text-emerald-400'}`}>
             {isOwned ? 'في مكتبتك' : 'PDF فوري'}

@@ -12,22 +12,29 @@ import {
   Plus,
   Settings,
   ShoppingBag,
+  Sparkles,
   Star,
   Tag,
+  TrendingUp,
+  Truck,
+  Users,
   Wallet,
 } from 'lucide-react';
 import { collection, doc, getCountFromServer, serverTimestamp, setDoc } from 'firebase/firestore';
 import { AdminCatalogSection } from '../components/admin/AdminCatalogSection';
+import { AdminCustomersSection } from '../components/admin/AdminCustomersSection';
 import { AdminEbooksSection } from '../components/admin/AdminEbooksSection';
 import { AdminGatewaysSection } from '../components/admin/AdminGatewaysSection';
 import { AdminHomepageSection } from '../components/admin/AdminHomepageSection';
 import { AdminMarketingSection } from '../components/admin/AdminMarketingSection';
 import { AdminOrdersSection } from '../components/admin/AdminOrdersSection';
+import { AdminReportsSection } from '../components/admin/AdminReportsSection';
+import { AdminShippingSection } from '../components/admin/AdminShippingSection';
 import { AdminWhatsAppSection } from '../components/admin/AdminWhatsAppSection';
 import { useStore } from '../context/StoreContext';
 import { useSeoMeta } from '../hooks/useSeoMeta';
 import { db, handleFirestoreError, OperationType } from '../firebase';
-import { initializeStoreInFirestore } from '../lib/seedData';
+import { applyDropshippingStorePreset, initializeStoreInFirestore } from '../lib/seedData';
 import { clampStr, formatEGP, normalizeEgyptWhatsApp } from '../lib/validation';
 
 type AdminTab =
@@ -36,6 +43,9 @@ type AdminTab =
   | 'orders'
   | 'catalog'
   | 'ebooks'
+  | 'shipping'
+  | 'customers'
+  | 'reports'
   | 'whatsapp'
   | 'gateways'
   | 'coupons'
@@ -62,6 +72,8 @@ export function AdminDashboardPage() {
   const [tab, setTab] = useState<AdminTab>('overview');
   const [customerCount, setCustomerCount] = useState<number>(0);
   const [initializing, setInitializing] = useState(false);
+  const [confirmPreset, setConfirmPreset] = useState(false);
+  const [applyingPreset, setApplyingPreset] = useState(false);
 
   const [quickStoreName, setQuickStoreName] = useState(settings.storeName);
   const [quickAnnouncement, setQuickAnnouncement] = useState(settings.announcementAr);
@@ -91,11 +103,20 @@ export function AdminDashboardPage() {
 
   const stats = useMemo(() => {
     const validSalesOrders = orders.filter(
-      (o) => o.status === 'payment_verified' || o.status === 'delivered'
+      (o) =>
+        o.status === 'confirmed' ||
+        o.status === 'preparing' ||
+        o.status === 'payment_verified' ||
+        o.status === 'shipped' ||
+        o.status === 'delivered'
     );
     const totalSales = validSalesOrders.reduce((s, o) => s + o.totalAmount, 0);
     const pendingOrders = orders.filter(
-      (o) => o.status === 'awaiting_payment' || o.status === 'payment_submitted'
+      (o) =>
+        o.status === 'new' ||
+        o.status === 'confirming' ||
+        o.status === 'awaiting_payment' ||
+        o.status === 'payment_submitted'
     ).length;
     const completedOrders = orders.filter((o) => o.status === 'delivered').length;
 
@@ -164,6 +185,19 @@ export function AdminDashboardPage() {
     }
   };
 
+  const handleApplyDropshippingPreset = async () => {
+    setApplyingPreset(true);
+    try {
+      await applyDropshippingStorePreset(settings);
+      setConfirmPreset(false);
+      showToast('تم تفعيل أقسام المتجر الأساسية وإعدادات الدفع عند الاستلام بنجاح (دون حذف بياناتك)', 'success');
+    } catch {
+      showToast('تعذر إضافة الأقسام الأساسية', 'error');
+    } finally {
+      setApplyingPreset(false);
+    }
+  };
+
   const handleSaveQuickStore = async (e: React.FormEvent) => {
     e.preventDefault();
     const normalizedWa = normalizeEgyptWhatsApp(quickWhatsapp);
@@ -205,10 +239,13 @@ export function AdminDashboardPage() {
 
   const navItems: { id: AdminTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
     { id: 'overview', label: 'نظرة عامة والتحكم السريع', icon: BarChart3 },
-    { id: 'homepage', label: 'بانر وإعدادات الرئيسية', icon: ImageIcon },
     { id: 'orders', label: `الطلبات (${orders.length})`, icon: ShoppingBag },
-    { id: 'catalog', label: `المنتجات والأسعار (${products.length})`, icon: Package },
+    { id: 'catalog', label: `المنتجات والأقسام (${products.length})`, icon: Package },
     { id: 'ebooks', label: 'الكتب الإلكترونية', icon: BookOpen },
+    { id: 'shipping', label: 'إعدادات الشحن والمحافظات', icon: Truck },
+    { id: 'customers', label: `العملاء (${customerCount})`, icon: Users },
+    { id: 'reports', label: 'تقارير المبيعات والأرباح', icon: TrendingUp },
+    { id: 'homepage', label: 'بانر وإعدادات الرئيسية', icon: ImageIcon },
     { id: 'whatsapp', label: `أرقام الواتساب (${whatsappNumbers.length + 1})`, icon: MessageCircle },
     { id: 'gateways', label: `بوابات الدفع (${paymentGateways.length})`, icon: Wallet },
     { id: 'coupons', label: 'الكوبونات', icon: Tag },
@@ -256,7 +293,7 @@ export function AdminDashboardPage() {
               <div>
                 <h2 className="text-sm font-bold text-[#D4AF37]">تهيئة المتجر الأولية</h2>
                 <p className="text-xs text-neutral-300 mt-0.5">
-                  أضف الأقسام الستة والمنتجات المبدئية وبوابات الدفع الافتراضية إلى قاعدة البيانات.
+                  أضف أقسام الدروب شيبينج والمنتجات المبدئية وبوابات الدفع الافتراضية إلى قاعدة البيانات.
                 </p>
               </div>
               <button
@@ -272,6 +309,47 @@ export function AdminDashboardPage() {
 
           {tab === 'overview' && (
             <div className="space-y-6">
+              {/* Non-destructive Catalog & Preset Initialization */}
+              <div className="bg-gradient-to-l from-[#D4AF37]/15 via-[#141414] to-[#141414] border border-[#D4AF37]/35 rounded-2xl p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 text-[#D4AF37]">
+                    <Sparkles className="w-4 h-4" />
+                    <h2 className="text-sm font-bold">تفعيل أقسام المتجر الـ 5 الأساسية وإعدادات الشحن</h2>
+                  </div>
+                  <p className="text-xs text-neutral-300 leading-relaxed">
+                    يُضيف أقسام الإلكترونيات وإكسسوارات الموبايل والسماعات والساعات والأجهزة المنزلية والملابس مع بوابة الدفع عند الاستلام دون حذف أي طلبات أو منتجات أو كتب إلكترونية حالية.
+                  </p>
+                </div>
+
+                {!confirmPreset ? (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmPreset(true)}
+                    className="px-4 py-2.5 bg-[#D4AF37] text-[#0B0B0B] text-xs font-bold rounded-xl hover:bg-[#E5C158] transition-colors whitespace-nowrap cursor-pointer shrink-0"
+                  >
+                    تفعيل الأقسام الأساسية
+                  </button>
+                ) : (
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={applyingPreset}
+                      onClick={handleApplyDropshippingPreset}
+                      className="px-4 py-2 bg-emerald-600 text-white text-xs font-bold rounded-xl hover:bg-emerald-500 whitespace-nowrap cursor-pointer"
+                    >
+                      {applyingPreset ? 'جاري الإضافة...' : 'تأكيد الإضافة (آمن)'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={applyingPreset}
+                      onClick={() => setConfirmPreset(false)}
+                      className="px-3 py-2 border border-white/15 text-xs text-neutral-300 rounded-xl hover:text-white cursor-pointer"
+                    >
+                      إلغاء
+                    </button>
+                  </div>
+                )}
+              </div>
               {/* Quick Owner Store Control & Shortcuts */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
                 <form
@@ -333,7 +411,7 @@ export function AdminDashboardPage() {
                       type="text"
                       value={quickAnnouncement}
                       onChange={(e) => setQuickAnnouncement(e.target.value)}
-                      placeholder="خصومات حصرية على اشتراكات الذكاء الاصطناعي والتصميم..."
+                      placeholder="الدفع عند الاستلام متاح لجميع المحافظات · إلكترونيات وإكسسوارات أصلية..."
                       className="w-full bg-[#0B0B0B] border border-white/15 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-[#D4AF37]"
                     />
                   </div>
@@ -354,11 +432,11 @@ export function AdminDashboardPage() {
                   <div className="grid grid-cols-1 gap-2">
                     <button
                       type="button"
-                      onClick={() => setTab('homepage')}
+                      onClick={() => setTab('shipping')}
                       className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#D4AF37] text-[#0B0B0B] text-xs font-bold rounded-xl hover:bg-[#E5C158] transition-colors cursor-pointer"
                     >
-                      <ImageIcon className="w-4 h-4" />
-                      <span>تغيير بانر وإعدادات الصفحة الرئيسية</span>
+                      <Truck className="w-4 h-4" />
+                      <span>إعدادات وأسعار الشحن للمحافظات</span>
                     </button>
                     <button
                       type="button"
@@ -370,19 +448,19 @@ export function AdminDashboardPage() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => setTab('whatsapp')}
+                      onClick={() => setTab('reports')}
                       className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#0B0B0B] border border-white/15 text-white text-xs font-bold rounded-xl hover:border-[#D4AF37] hover:text-[#D4AF37] transition-colors cursor-pointer"
                     >
-                      <MessageCircle className="w-4 h-4" />
-                      <span>إضافة وتعديل أرقام الواتساب</span>
+                      <TrendingUp className="w-4 h-4" />
+                      <span>تقارير المبيعات والأرباح</span>
                     </button>
                     <button
                       type="button"
-                      onClick={() => setTab('gateways')}
+                      onClick={() => setTab('customers')}
                       className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#0B0B0B] border border-white/15 text-white text-xs font-bold rounded-xl hover:border-[#D4AF37] hover:text-[#D4AF37] transition-colors cursor-pointer"
                     >
-                      <Wallet className="w-4 h-4" />
-                      <span>إضافة وتعديل بوابات الدفع</span>
+                      <Users className="w-4 h-4" />
+                      <span>سجل العملاء والطلبات ({customerCount})</span>
                     </button>
                     <div className="grid grid-cols-2 gap-2">
                       <button
@@ -395,11 +473,11 @@ export function AdminDashboardPage() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => setTab('settings')}
+                        onClick={() => setTab('homepage')}
                         className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-[#0B0B0B] border border-white/15 text-neutral-200 text-xs font-semibold rounded-xl hover:border-[#D4AF37] hover:text-[#D4AF37] transition-colors cursor-pointer"
                       >
-                        <Settings className="w-3.5 h-3.5" />
-                        <span>كل الإعدادات</span>
+                        <ImageIcon className="w-3.5 h-3.5" />
+                        <span>البانر والرئيسية</span>
                       </button>
                     </div>
                   </div>
@@ -465,6 +543,9 @@ export function AdminDashboardPage() {
           {tab === 'orders' && <AdminOrdersSection />}
           {tab === 'catalog' && <AdminCatalogSection />}
           {tab === 'ebooks' && <AdminEbooksSection />}
+          {tab === 'shipping' && <AdminShippingSection />}
+          {tab === 'customers' && <AdminCustomersSection />}
+          {tab === 'reports' && <AdminReportsSection />}
           {tab === 'whatsapp' && <AdminWhatsAppSection />}
           {tab === 'gateways' && <AdminGatewaysSection />}
           {tab === 'coupons' && <AdminMarketingSection section="coupons" />}
