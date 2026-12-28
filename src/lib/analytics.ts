@@ -13,17 +13,27 @@ let initializedPixelId = '';
 export function initMarketingTrackers(gaId?: string, metaPixelId?: string) {
   if (gaId && gaId.trim() && gaId !== initializedGaId) {
     initializedGaId = gaId.trim();
-    if (/^G-[A-Z0-9]+$/i.test(initializedGaId)) {
-      const script = document.createElement('script');
-      script.async = true;
-      script.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(initializedGaId)}`;
-      document.head.appendChild(script);
+    if (/^(G|GTM)-[A-Z0-9]+$/i.test(initializedGaId)) {
+      const existingScript = document.querySelector(
+        `script[src*="googletagmanager.com/gtag/js?id=${encodeURIComponent(initializedGaId)}"]`
+      );
+      if (!existingScript) {
+        const script = document.createElement('script');
+        script.async = true;
+        script.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(initializedGaId)}`;
+        document.head.appendChild(script);
+      }
       window.dataLayer = window.dataLayer || [];
-      window.gtag = function (...args: unknown[]) {
-        window.dataLayer?.push(args);
-      };
-      window.gtag('js', new Date());
-      window.gtag('config', initializedGaId);
+      if (typeof window.gtag !== 'function') {
+        window.gtag = function () {
+          // eslint-disable-next-line prefer-rest-params
+          window.dataLayer?.push(arguments);
+        };
+        window.gtag('js', new Date());
+      }
+      if (!existingScript) {
+        window.gtag('config', initializedGaId);
+      }
     }
   }
 
