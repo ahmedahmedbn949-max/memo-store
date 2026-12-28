@@ -1,25 +1,25 @@
-# MemoStore Security Specification (Phase 0)
+# Security Specification — Multi-Vendor Affiliate Marketing Platform
 
 ## 1. Data Invariants
-1. **Owner-Only Admin Authority**: Only the verified-email store owner (`ahmedahmedbn949@gmail.com`) may create/update/delete categories, products, payment gateways, banners, FAQs, coupons, store settings, approve/delete reviews, or deliver order credentials.
-2. **PII Isolation**: `/users/{userId}` and `/orders/{orderId}` contain PII (`email`, `phone`, `customerEmail`, `customerPhone`) and are strictly readable only by the owning authenticated user (`request.auth.uid`) or an admin.
-3. **Digital Credential Protection**: `/orders/{orderId}/delivery/{deliveryId}` holds private subscription accounts/codes. Only admins may write to this subcollection; only the parent order owner or admin may read it.
-4. **Payment, Shipping & Financial Integrity**: Customers cannot set an order status to `payment_verified`, `shipped`, or `delivered`, nor forge `courierName` / `trackingNumber`, nor alter `items`, `shippingCost`, `shippingAddress`, `totalAmount`, `subtotal`, `discountAmount`, `couponCode`, `adminNote`, or `userId` after creation. New orders validate `items[0]` against live product pricing, non-negative `shippingCost` bounds, and active coupon bounds.
-5. **Relational & Referential Integrity**: Every `Product.categoryId` must reference an existing `/categories/{categoryId}` document. Every `WishlistItem` must reference an existing `/products/{productId}` document. Every `/orders/{orderId}/paymentProofs/{proofId}` write verifies parent `/orders/{orderId}` ownership and pending status atomically via `existsAfter()` / `getAfter()`.
-6. **Temporal Integrity & Volumetric Bounds**: All `createdAt`/`updatedAt` timestamps must equal `request.time`. All strings and lists enforce explicit `.size()` bounds.
+1. **Attribution Lock**: An order can ONLY be created by an approved affiliate (`affiliates/{uid}.status == 'approved'`) or admin, and `affiliateUid` MUST equal `request.auth.uid`.
+2. **Financial Snapshot Integrity**: On order creation, `unitPriceSnapshot`, `affiliateCommissionPerUnitSnapshot`, `platformFeePerUnitSnapshot`, `merchantNetPerUnitSnapshot`, `subtotal`, `totalAffiliateCommission`, `totalPlatformFee`, `totalMerchantNet`, and `totalAmount` MUST match the authoritative approved `products/{productId}` document on the server.
+3. **Zero Duplicate Commissions**: `commissions` document ID MUST equal `orderId`, and `create` rejects existing docs via `!exists(...)`.
+4. **Withdrawal Double-Spend Lock**: Every withdrawal request atomically locks each included `commissionId` inside `withdrawal_locks/{commissionId}` (doc ID = `commissionId`). Firestore rejects creating a lock that already exists, belongs to another affiliate, or is not in `'available'` status.
+5. **Product Approval Gate**: Merchants can only create products with `status == 'pending_review'` and `isActive == false`. Only admins can approve products, modify `platformFee`, or finalize `affiliateCommission`.
+6. **Role Self-Escalation Guard**: Users cannot set or mutate `role`, `accountStatus`, `status: 'approved'`, or `platformFeePercent` on their own documents.
+7. **PII Isolation**: Customer phones/addresses inside `orders` are visible ONLY to the owning `affiliateUid`, owning `merchantUid`, or `admin`. Merchant/Affiliate profiles are visible ONLY to owner or `admin`.
+8. **Immutable Audit Trail**: `audit_logs` are append-only (`allow update, delete: if false`).
 
-## 2. The "Dirty Dozen" Attack Payloads
-1. **Unverified Admin Spoof**: `auth = { uid: 'attacker', email: 'ahmedahmedbn949@gmail.com', email_verified: false }` creating a `/products/hack`. -> `PERMISSION_DENIED`.
-2. **Self-Privilege Escalation**: Customer writing `/admins/attackerUid` or adding `role: "admin"` to `/users/attackerUid`. -> `PERMISSION_DENIED`.
-3. **Shadow Field Injection**: Customer creating `/orders/ord1` with extra field `isPaid: true`. -> `PERMISSION_DENIED`.
-4. **Order Status Bypass**: Customer updating `/orders/ord1` status from `payment_submitted` to `delivered`. -> `PERMISSION_DENIED`.
-5. **Delivery Credential Tampering**: Order owner attempting to create `/orders/ord1/delivery/cred1`. -> `PERMISSION_DENIED`.
-6. **Cross-Customer PII Snooping**: User B calling `get` or `list` on `/orders` belonging to User A. -> `PERMISSION_DENIED`.
-7. **Orphaned Product Creation**: Admin creating a product referencing nonexistent `categoryId: "ghost-cat"`. -> `PERMISSION_DENIED`.
-8. **Coupon Enumeration**: Non-admin user calling `list` on `/coupons`. -> `PERMISSION_DENIED`.
-9. **ID Poisoning**: Creating `/orders/!!invalid$$id` or a >128 char document ID. -> `PERMISSION_DENIED`.
-10. **Client Timestamp Forgery**: Creating `/orders/ord1` with backdated `createdAt`. -> `PERMISSION_DENIED`.
-11. **Unbounded Array Exhaustion**: Creating `/orders/ord1` with 50 items (>10 limit). -> `PERMISSION_DENIED`.
-12. **Terminal State Mutation**: Customer attempting to update an order after `status == 'cancelled'`. -> `PERMISSION_DENIED`.
-13. **Protected E-Book PDF Exfiltration**: Unauthenticated users or signed-in non-buyers reading `/ebooks/{ebookId}/private/file`, `/ebooks/{ebookId}/private/file/chunks/{chunkId}`, or Firebase Storage `ebooks-files/{ebookId}/*`, OR a customer attempting to write `/users/{uid}/library/{ebookId}` directly without admin payment confirmation -> `PERMISSION_DENIED`.
-
+## 2. The "Dirty Dozen" Attack Payloads (All Must Return PERMISSION_DENIED)
+1. **Unapproved Affiliate Order**: `{ affiliateUid: "aff1", status: "New", ... }` where `affiliates/aff1.status == "pending"` -> DENIED.
+2. **Affiliate Spoofing**: Affiliate A creates order with `{ affiliateUid: "affiliate_B" }` -> DENIED.
+3. **Price Tampering**: Affiliate submits order with `unitPriceSnapshot: 1` for a 1000 EGP product -> DENIED.
+4. **Commission Tampering**: Affiliate submits order with `affiliateCommissionPerUnitSnapshot: 900` for a 100 EGP commission product -> DENIED.
+5. **Duplicate Commission**: Second write to `commissions/{sameOrderId}` -> DENIED.
+6. **Double Withdrawal Lock**: Second `withdrawal_locks/{sameCommissionId}` -> DENIED.
+7. **Merchant Self-Approval**: Merchant updates `merchants/{uid}` with `{ status: "approved" }` -> DENIED.
+8. **Affiliate Self-Approval**: Affiliate updates `affiliates/{uid}` with `{ status: "approved" }` -> DENIED.
+9. **Merchant Self-Publishing Product**: Merchant creates product with `{ status: "approved", isActive: true }` -> DENIED.
+10. **Cross-Affiliate Order Read**: Affiliate A lists `orders` without `where('affiliateUid', '==', 'affA')` -> DENIED.
+11. **Shadow Field Injection**: Updating `users/{uid}` with `{ role: "admin", isVerified: true }` -> DENIED.
+12. **Unverified Email Admin Spoof**: Token has `email: "ahmedahmedbn949@gmail.com"` with `email_verified: false` -> DENIED.

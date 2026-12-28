@@ -1,4 +1,5 @@
 import React from 'react';
+import { BrandLogoMark } from './platform/BrandLogo';
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -34,14 +35,15 @@ export class ErrorBoundary extends React.Component<
       }
 
       return (
-        <div dir="rtl" className="min-h-screen bg-[#0B0B0B] text-[#F5F5F0] flex items-center justify-center p-6">
-          <div className="max-w-md w-full bg-[#141414] border border-[#D4AF37]/30 rounded-2xl p-8 text-center">
-            <h1 className="text-xl font-bold text-[#D4AF37] mb-3">تنبيه النظام</h1>
-            <p className="text-sm text-neutral-300 leading-relaxed mb-6">{friendly}</p>
+        <div dir="rtl" className="min-h-screen bg-[#F7F8FF] text-[#26324B] flex items-center justify-center p-6">
+          <div className="max-w-md w-full ds-card p-8 text-center space-y-4">
+            <BrandLogoMark size={48} className="mx-auto" idPrefix="eb-mark" />
+            <h1 className="text-xl font-bold text-[#20254A]">تنبيه النظام</h1>
+            <p className="text-sm text-[#55607A] leading-relaxed">{friendly}</p>
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="px-6 py-2.5 bg-[#D4AF37] text-[#0B0B0B] font-semibold rounded-xl hover:bg-[#E5C158] transition-colors cursor-pointer"
+              className="px-6 py-2.5 ds-btn-primary cursor-pointer"
             >
               إعادة تحميل الصفحة
             </button>

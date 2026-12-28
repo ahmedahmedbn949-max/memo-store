@@ -1,565 +1,345 @@
 {
   "entities": {
-    "AdminUser": {
-      "title": "AdminUser",
-      "description": "Authorized store administrator record.",
-      "type": "object",
-      "properties": {
-        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
-        "grantedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "createdAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["uid", "email", "grantedBy", "createdAt"]
-    },
-    "Category": {
-      "title": "Category",
-      "description": "Product category in MemoStore.",
-      "type": "object",
-      "properties": {
-        "id": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-z0-9\\-]+$" },
-        "nameAr": { "type": "string", "minLength": 2, "maxLength": 80 },
-        "nameEn": { "type": "string", "minLength": 2, "maxLength": 80 },
-        "slug": { "type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[a-z0-9\\-]+$" },
-        "descriptionAr": { "type": "string", "minLength": 0, "maxLength": 300 },
-        "imageUrl": { "type": "string", "minLength": 0, "maxLength": 300000 },
-        "subcategories": { "type": "array" },
-        "sortOrder": { "type": "number" },
-        "isActive": { "type": "boolean" },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["id", "nameAr", "nameEn", "slug", "descriptionAr", "imageUrl", "sortOrder", "isActive", "createdAt", "updatedAt"]
-    },
-    "Product": {
-      "title": "Product",
-      "description": "Public dropshipping or store product listing.",
-      "type": "object",
-      "properties": {
-        "nameAr": { "type": "string", "minLength": 2, "maxLength": 140 },
-        "nameEn": { "type": "string", "minLength": 2, "maxLength": 140 },
-        "slug": { "type": "string", "minLength": 2, "maxLength": 140, "pattern": "^[a-z0-9\\-]+$" },
-        "shortDescAr": { "type": "string", "minLength": 4, "maxLength": 300 },
-        "fullDescAr": { "type": "string", "minLength": 4, "maxLength": 4000 },
-        "categoryId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-z0-9\\-]+$" },
-        "subcategory": { "type": "string", "minLength": 0, "maxLength": 80 },
-        "durationLabel": { "type": "string", "minLength": 2, "maxLength": 60 },
-        "originalPrice": { "type": "number" },
-        "discountedPrice": { "type": "number" },
-        "costPrice": { "type": "number" },
-        "stockCount": { "type": "number" },
-        "inStock": { "type": "boolean" },
-        "isFeatured": { "type": "boolean" },
-        "isBestSeller": { "type": "boolean" },
-        "imageUrl": { "type": "string", "minLength": 0, "maxLength": 300000 },
-        "images": { "type": "array" },
-        "logoKey": { "type": "string", "minLength": 1, "maxLength": 40 },
-        "features": { "type": "array" },
-        "specs": { "type": "array" },
-        "variants": { "type": "array" },
-        "deliveryNoteAr": { "type": "string", "minLength": 2, "maxLength": 300 },
-        "salesCount": { "type": "number" },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": [
-        "nameAr", "nameEn", "slug", "shortDescAr", "fullDescAr", "categoryId",
-        "durationLabel", "originalPrice", "discountedPrice", "stockCount", "inStock",
-        "isFeatured", "isBestSeller", "imageUrl", "logoKey", "features",
-        "deliveryNoteAr", "salesCount", "createdAt", "updatedAt"
-      ]
-    },
-    "UserProfile": {
-      "title": "UserProfile",
-      "description": "Private customer profile containing PII isolated by owner/admin read rules.",
+    "User": {
+      "title": "User",
+      "description": "Platform user identity and role metadata (admin, merchant, affiliate, pending).",
       "type": "object",
       "properties": {
         "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
-        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
-        "phone": { "type": "string", "minLength": 0, "maxLength": 20 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 25 },
+        "role": { "type": "string", "enum": ["admin", "merchant", "affiliate", "pending"] },
+        "accountStatus": { "type": "string", "enum": ["active", "pending", "suspended", "rejected"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "displayName", "email", "phone", "createdAt", "updatedAt"]
     },
-    "WishlistItem": {
-      "title": "WishlistItem",
-      "description": "Customer saved product in wishlist subcollection.",
-      "type": "object",
-      "properties": {
-        "productId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "addedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["productId", "userId", "addedAt"]
-    },
-    "UserNotification": {
-      "title": "UserNotification",
-      "description": "Order progress notification delivered to customer.",
-      "type": "object",
-      "properties": {
-        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "orderId": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "orderNumber": { "type": "string", "minLength": 3, "maxLength": 40 },
-        "titleAr": { "type": "string", "minLength": 2, "maxLength": 120 },
-        "messageAr": { "type": "string", "minLength": 2, "maxLength": 500 },
-        "isRead": { "type": "boolean" },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["userId", "orderId", "orderNumber", "titleAr", "messageAr", "isRead", "createdAt", "updatedAt"]
-    },
-    "Coupon": {
-      "title": "Coupon",
-      "description": "Discount coupon code.",
-      "type": "object",
-      "properties": {
-        "code": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^[A-Z0-9_\\-]+$" },
-        "discountType": { "type": "string", "enum": ["percent", "fixed"] },
-        "discountValue": { "type": "number" },
-        "minOrderAmount": { "type": "number" },
-        "maxUses": { "type": "number" },
-        "usedCount": { "type": "number" },
-        "isActive": { "type": "boolean" },
-        "expiresAt": { "type": "string", "minLength": 0, "maxLength": 40 },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["code", "discountType", "discountValue", "minOrderAmount", "maxUses", "usedCount", "isActive", "expiresAt", "createdAt", "updatedAt"]
-    },
-    "Order": {
-      "title": "Order",
-      "description": "Customer order record supporting COD, manual payment verification, and dropshipping shipment tracking.",
-      "type": "object",
-      "properties": {
-        "orderNumber": { "type": "string", "minLength": 5, "maxLength": 40, "pattern": "^[A-Z0-9\\-]+$" },
-        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "customerName": { "type": "string", "minLength": 2, "maxLength": 100 },
-        "customerEmail": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
-        "customerPhone": { "type": "string", "minLength": 8, "maxLength": 20 },
-        "shippingGovernorate": { "type": "string", "minLength": 0, "maxLength": 80 },
-        "shippingCity": { "type": "string", "minLength": 0, "maxLength": 100 },
-        "shippingAddress": { "type": "string", "minLength": 0, "maxLength": 300 },
-        "shippingNotes": { "type": "string", "minLength": 0, "maxLength": 300 },
-        "shippingCost": { "type": "number" },
-        "courierName": { "type": "string", "minLength": 0, "maxLength": 100 },
-        "trackingNumber": { "type": "string", "minLength": 0, "maxLength": 100 },
-        "items": { "type": "array" },
-        "subtotal": { "type": "number" },
-        "discountAmount": { "type": "number" },
-        "couponCode": { "type": "string", "minLength": 0, "maxLength": 32 },
-        "totalAmount": { "type": "number" },
-        "paymentMethod": { "type": "string", "enum": ["cash_on_delivery", "vodafone_cash", "instapay", "e_wallet", "manual_transfer"] },
-        "paymentWalletNumber": { "type": "string", "minLength": 0, "maxLength": 40 },
-        "paymentReference": { "type": "string", "minLength": 0, "maxLength": 120 },
-        "ebookDeliveryMethod": { "type": "string", "enum": ["account_library", "whatsapp_and_library"] },
-        "status": { "type": "string", "enum": ["new", "confirming", "confirmed", "preparing", "awaiting_payment", "payment_submitted", "payment_verified", "shipped", "delivered", "cancelled"] },
-        "adminNote": { "type": "string", "minLength": 0, "maxLength": 500 },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": [
-        "orderNumber", "userId", "customerName", "customerEmail", "customerPhone",
-        "items", "subtotal", "discountAmount", "couponCode", "totalAmount",
-        "paymentMethod", "paymentWalletNumber", "paymentReference", "status",
-        "adminNote", "createdAt", "updatedAt"
-      ]
-    },
-    "OrderPaymentProof": {
-      "title": "OrderPaymentProof",
-      "description": "Manual payment confirmation screenshot and transfer reference.",
-      "type": "object",
-      "properties": {
-        "orderId": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "imageDataUrl": { "type": "string", "minLength": 0, "maxLength": 300000 },
-        "referenceText": { "type": "string", "minLength": 0, "maxLength": 200 },
-        "walletNumber": { "type": "string", "minLength": 0, "maxLength": 40 },
-        "createdAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["orderId", "userId", "imageDataUrl", "referenceText", "walletNumber", "createdAt"]
-    },
-    "OrderDelivery": {
-      "title": "OrderDelivery",
-      "description": "Private digital subscription activation details delivered by admin after payment verification.",
-      "type": "object",
-      "properties": {
-        "orderId": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "activationTitleAr": { "type": "string", "minLength": 2, "maxLength": 140 },
-        "accountEmailOrKey": { "type": "string", "minLength": 1, "maxLength": 500 },
-        "accountPasswordOrCode": { "type": "string", "minLength": 0, "maxLength": 500 },
-        "instructionsAr": { "type": "string", "minLength": 2, "maxLength": 2000 },
-        "deliveredByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["orderId", "activationTitleAr", "accountEmailOrKey", "accountPasswordOrCode", "instructionsAr", "deliveredByUid", "createdAt", "updatedAt"]
-    },
-    "Review": {
-      "title": "Review",
-      "description": "Customer product review and testimonial.",
-      "type": "object",
-      "properties": {
-        "productId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "authorName": { "type": "string", "minLength": 2, "maxLength": 80 },
-        "rating": { "type": "number" },
-        "commentAr": { "type": "string", "minLength": 4, "maxLength": 800 },
-        "isApproved": { "type": "boolean" },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["productId", "userId", "authorName", "rating", "commentAr", "isApproved", "createdAt", "updatedAt"]
-    },
-    "Banner": {
-      "title": "Banner",
-      "description": "Homepage promotional banner managed by admin.",
-      "type": "object",
-      "properties": {
-        "titleAr": { "type": "string", "minLength": 2, "maxLength": 140 },
-        "subtitleAr": { "type": "string", "minLength": 0, "maxLength": 240 },
-        "ctaTextAr": { "type": "string", "minLength": 2, "maxLength": 50 },
-        "targetUrl": { "type": "string", "minLength": 1, "maxLength": 200 },
-        "imageUrl": { "type": "string", "minLength": 0, "maxLength": 300000 },
-        "isActive": { "type": "boolean" },
-        "sortOrder": { "type": "number" },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["titleAr", "subtitleAr", "ctaTextAr", "targetUrl", "imageUrl", "isActive", "sortOrder", "createdAt", "updatedAt"]
-    },
-    "FaqItem": {
-      "title": "FaqItem",
-      "description": "Frequently asked question displayed on homepage.",
-      "type": "object",
-      "properties": {
-        "questionAr": { "type": "string", "minLength": 4, "maxLength": 240 },
-        "answerAr": { "type": "string", "minLength": 4, "maxLength": 1500 },
-        "sortOrder": { "type": "number" },
-        "isActive": { "type": "boolean" },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["questionAr", "answerAr", "sortOrder", "isActive", "createdAt", "updatedAt"]
-    },
-    "StoreSettings": {
-      "title": "StoreSettings",
-      "description": "Public store settings, payment wallet numbers, and marketing tracking IDs.",
-      "type": "object",
-      "properties": {
-        "storeName": { "type": "string", "minLength": 2, "maxLength": 60 },
-        "announcementAr": { "type": "string", "minLength": 0, "maxLength": 200 },
-        "showAnnouncement": { "type": "boolean" },
-        "vodafoneCashNumber": { "type": "string", "minLength": 6, "maxLength": 25 },
-        "instaPayHandle": { "type": "string", "minLength": 2, "maxLength": 80 },
-        "otherWalletsInfo": { "type": "string", "minLength": 0, "maxLength": 240 },
-        "whatsappNumber": { "type": "string", "minLength": 6, "maxLength": 25 },
-        "supportEmail": { "type": "string", "minLength": 3, "maxLength": 160 },
-        "facebookUrl": { "type": "string", "minLength": 0, "maxLength": 240 },
-        "instagramUrl": { "type": "string", "minLength": 0, "maxLength": 240 },
-        "tiktokUrl": { "type": "string", "minLength": 0, "maxLength": 240 },
-        "gaMeasurementId": { "type": "string", "minLength": 0, "maxLength": 40 },
-        "metaPixelId": { "type": "string", "minLength": 0, "maxLength": 40 },
-        "updatedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": [
-        "storeName", "announcementAr", "showAnnouncement", "vodafoneCashNumber",
-        "instaPayHandle", "otherWalletsInfo", "whatsappNumber", "supportEmail",
-        "facebookUrl", "instagramUrl", "tiktokUrl", "gaMeasurementId", "metaPixelId", "updatedAt"
-      ]
-    },
-    "ContactMessage": {
-      "title": "ContactMessage",
-      "description": "Customer inquiry submitted via Contact form.",
-      "type": "object",
-      "properties": {
-        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
-        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
-        "phone": { "type": "string", "minLength": 0, "maxLength": 20 },
-        "subject": { "type": "string", "minLength": 2, "maxLength": 140 },
-        "message": { "type": "string", "minLength": 4, "maxLength": 2000 },
-        "status": { "type": "string", "enum": ["new", "replied", "closed"] },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["userId", "name", "email", "phone", "subject", "message", "status", "createdAt", "updatedAt"]
-    },
-    "PaymentGateway": {
-      "title": "PaymentGateway",
-      "description": "Configurable Egyptian and digital payment gateway displayed at checkout.",
-      "type": "object",
-      "properties": {
-        "id": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "nameAr": { "type": "string", "minLength": 2, "maxLength": 80 },
-        "providerType": { "type": "string", "enum": ["cash_on_delivery", "vodafone_cash", "instapay", "e_wallet", "manual_transfer"] },
-        "accountLabelAr": { "type": "string", "minLength": 2, "maxLength": 80 },
-        "accountValue": { "type": "string", "minLength": 2, "maxLength": 120 },
-        "instructionsAr": { "type": "string", "minLength": 0, "maxLength": 400 },
-        "isActive": { "type": "boolean" },
-        "sortOrder": { "type": "number" },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["id", "nameAr", "providerType", "accountLabelAr", "accountValue", "instructionsAr", "isActive", "sortOrder", "createdAt", "updatedAt"]
-    },
-    "WhatsAppNumberItem": {
-      "title": "WhatsAppNumberItem",
-      "description": "Store WhatsApp customer support number managed by the owner.",
-      "type": "object",
-      "properties": {
-        "id": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "labelAr": { "type": "string", "minLength": 2, "maxLength": 80 },
-        "phoneNumber": { "type": "string", "minLength": 6, "maxLength": 25 },
-        "departmentAr": { "type": "string", "minLength": 0, "maxLength": 120 },
-        "isActive": { "type": "boolean" },
-        "sortOrder": { "type": "number" },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["id", "labelAr", "phoneNumber", "departmentAr", "isActive", "sortOrder", "createdAt", "updatedAt"]
-    },
-    "HomepageConfig": {
-      "title": "HomepageConfig",
-      "description": "Homepage hero banner, section headings, and section visibility settings managed by the store owner.",
-      "type": "object",
-      "properties": {
-        "heroEyebrowAr": { "type": "string", "minLength": 2, "maxLength": 140 },
-        "heroTitleAr": { "type": "string", "minLength": 2, "maxLength": 160 },
-        "heroSubtitleAr": { "type": "string", "minLength": 4, "maxLength": 500 },
-        "heroPrimaryCtaAr": { "type": "string", "minLength": 2, "maxLength": 50 },
-        "heroPrimaryCtaUrl": { "type": "string", "minLength": 1, "maxLength": 200 },
-        "heroSecondaryCtaAr": { "type": "string", "minLength": 2, "maxLength": 50 },
-        "heroSecondaryCtaUrl": { "type": "string", "minLength": 1, "maxLength": 200 },
-        "heroImageUrl": { "type": "string", "minLength": 0, "maxLength": 300000 },
-        "showHeroSection": { "type": "boolean" },
-        "showPromoBanners": { "type": "boolean" },
-        "showCategoriesSection": { "type": "boolean" },
-        "categoriesTitleAr": { "type": "string", "minLength": 2, "maxLength": 120 },
-        "categoriesSubtitleAr": { "type": "string", "minLength": 0, "maxLength": 240 },
-        "showProductsSection": { "type": "boolean" },
-        "productsTitleAr": { "type": "string", "minLength": 2, "maxLength": 120 },
-        "productsSubtitleAr": { "type": "string", "minLength": 0, "maxLength": 240 },
-        "showBestSellersSection": { "type": "boolean" },
-        "showNewestSection": { "type": "boolean" },
-        "showOffersSection": { "type": "boolean" },
-        "showEbooksSection": { "type": "boolean" },
-        "sectionOrder": { "type": "array" },
-        "showWhyUsSection": { "type": "boolean" },
-        "showReviewsSection": { "type": "boolean" },
-        "showFaqsSection": { "type": "boolean" },
-        "showContactCtaSection": { "type": "boolean" },
-        "contactCtaTitleAr": { "type": "string", "minLength": 2, "maxLength": 140 },
-        "contactCtaSubtitleAr": { "type": "string", "minLength": 0, "maxLength": 320 },
-        "updatedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": [
-        "heroEyebrowAr", "heroTitleAr", "heroSubtitleAr", "heroPrimaryCtaAr",
-        "heroPrimaryCtaUrl", "heroSecondaryCtaAr", "heroSecondaryCtaUrl", "heroImageUrl",
-        "showHeroSection", "showPromoBanners", "showCategoriesSection", "categoriesTitleAr",
-        "categoriesSubtitleAr", "showProductsSection", "productsTitleAr", "productsSubtitleAr",
-        "showWhyUsSection", "showReviewsSection", "showFaqsSection", "showContactCtaSection",
-        "contactCtaTitleAr", "contactCtaSubtitleAr", "updatedAt"
-      ]
-    },
-    "Ebook": {
-      "title": "Ebook",
-      "description": "Standalone E-Book catalog metadata (PDF stored separately in protected storage/private subcollection).",
-      "type": "object",
-      "properties": {
-        "title": { "type": "string", "minLength": 2, "maxLength": 140 },
-        "description": { "type": "string", "minLength": 2, "maxLength": 4000 },
-        "author": { "type": "string", "minLength": 2, "maxLength": 100 },
-        "category": { "type": "string", "minLength": 2, "maxLength": 80 },
-        "pageCount": { "type": "number" },
-        "price": { "type": "number" },
-        "discountPrice": { "type": "number" },
-        "coverImageUrl": { "type": "string", "minLength": 0, "maxLength": 300000 },
-        "isPublished": { "type": "boolean" },
-        "hasPdf": { "type": "boolean" },
-        "pdfFileName": { "type": "string", "minLength": 0, "maxLength": 160 },
-        "pdfFileSizeBytes": { "type": "number" },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": [
-        "title", "description", "author", "category", "price", "discountPrice",
-        "coverImageUrl", "isPublished", "hasPdf", "pdfFileName",
-        "pdfFileSizeBytes", "createdAt", "updatedAt"
-      ]
-    },
-    "EbookPrivateFile": {
-      "title": "EbookPrivateFile",
-      "description": "Protected E-Book PDF storage pointer readable only by admin and verified buyers.",
-      "type": "object",
-      "properties": {
-        "ebookId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "storageBackend": { "type": "string", "enum": ["firebase_storage", "firestore_vault"] },
-        "storagePath": { "type": "string", "minLength": 0, "maxLength": 300 },
-        "fileName": { "type": "string", "minLength": 1, "maxLength": 160 },
-        "mimeType": { "type": "string", "enum": ["application/pdf"] },
-        "fileSizeBytes": { "type": "number" },
-        "chunkCount": { "type": "number" },
-        "uploadedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["ebookId", "storageBackend", "storagePath", "fileName", "mimeType", "fileSizeBytes", "chunkCount", "uploadedByUid", "createdAt", "updatedAt"]
-    },
-    "EbookFileChunk": {
-      "title": "EbookFileChunk",
-      "description": "Protected chunked PDF data when stored in Firestore Private Vault.",
-      "type": "object",
-      "properties": {
-        "ebookId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "chunkIndex": { "type": "number" },
-        "dataBase64": { "type": "string", "minLength": 1, "maxLength": 750000 },
-        "updatedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["ebookId", "chunkIndex", "dataBase64", "updatedAt"]
-    },
-    "LibraryEntitlement": {
-      "title": "LibraryEntitlement",
-      "description": "Purchased E-Book entitlement granted to buyer upon admin payment verification.",
-      "type": "object",
-      "properties": {
-        "ebookId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "orderId": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "orderNumber": { "type": "string", "minLength": 3, "maxLength": 40 },
-        "grantedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "grantedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["ebookId", "userId", "orderId", "orderNumber", "grantedByUid", "grantedAt"]
-    },
-    "ShippingZone": {
-      "title": "ShippingZone",
-      "description": "Governorate or area shipping rate configured by admin.",
+    "Merchant": {
+      "title": "Merchant",
+      "description": "Merchant, factory, or supplier business profile and approval status.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "nameAr": { "type": "string", "minLength": 2, "maxLength": 80 },
-        "regionAr": { "type": "string", "minLength": 0, "maxLength": 80 },
-        "shippingCost": { "type": "number" },
-        "etaDays": { "type": "string", "minLength": 0, "maxLength": 60 },
-        "isActive": { "type": "boolean" },
-        "sortOrder": { "type": "number" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "businessName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "activityType": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "ownerName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "phone": { "type": "string", "minLength": 8, "maxLength": 25 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "governorate": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "address": { "type": "string", "minLength": 4, "maxLength": 300 },
+        "commercialReg": { "type": "string", "maxLength": 80 },
+        "taxId": { "type": "string", "maxLength": 80 },
+        "payoutMethod": { "type": "string", "enum": ["mobile_wallet", "bank_transfer", "other"] },
+        "payoutDetails": { "type": "string", "maxLength": 240 },
+        "platformFeePercent": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected", "suspended"] },
+        "rejectionReason": { "type": "string", "maxLength": 400 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["id", "nameAr", "regionAr", "shippingCost", "etaDays", "isActive", "sortOrder", "createdAt", "updatedAt"]
+      "required": ["id", "ownerUid", "businessName", "activityType", "ownerName", "phone", "email", "governorate", "address", "status", "createdAt", "updatedAt"]
     },
-    "ShippingConfig": {
-      "title": "ShippingConfig",
-      "description": "Storewide shipping configuration managed by admin.",
+    "Affiliate": {
+      "title": "Affiliate",
+      "description": "Affiliate marketer account and admin approval status.",
       "type": "object",
       "properties": {
-        "freeShippingEnabled": { "type": "boolean" },
-        "freeShippingThreshold": { "type": "number" },
-        "defaultShippingCost": { "type": "number" },
-        "notesAr": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "phone": { "type": "string", "minLength": 8, "maxLength": 25 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "governorate": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "marketingChannels": { "type": "string", "minLength": 2, "maxLength": 300 },
+        "experienceNote": { "type": "string", "maxLength": 500 },
+        "payoutMethod": { "type": "string", "enum": ["mobile_wallet", "bank_transfer", "other"] },
+        "payoutDetails": { "type": "string", "maxLength": 240 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected", "suspended"] },
+        "rejectionReason": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["freeShippingEnabled", "freeShippingThreshold", "defaultShippingCost", "notesAr", "updatedAt"]
+      "required": ["id", "userUid", "fullName", "phone", "email", "governorate", "marketingChannels", "status", "createdAt", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Multi-vendor product submitted by a merchant and reviewed/approved by admin.",
+      "type": "object",
+      "properties": {
+        "merchantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "merchantUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "merchantName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "nameAr": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "descriptionAr": { "type": "string", "minLength": 4, "maxLength": 4000 },
+        "category": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "basePrice": { "type": "number" },
+        "salePrice": { "type": "number" },
+        "suggestedCommission": { "type": "number" },
+        "affiliateCommission": { "type": "number" },
+        "platformFee": { "type": "number" },
+        "merchantNet": { "type": "number" },
+        "stock": { "type": "number" },
+        "weightDimensions": { "type": "string", "maxLength": 120 },
+        "shippingMode": { "type": "string", "enum": ["merchant", "platform"] },
+        "shippingCost": { "type": "number" },
+        "returnPolicyAr": { "type": "string", "maxLength": 600 },
+        "specsAr": { "type": "string", "maxLength": 1500 },
+        "marketingCopyAr": { "type": "string", "maxLength": 2000 },
+        "imageUrl": { "type": "string", "maxLength": 300000 },
+        "videoUrl": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["pending_review", "approved", "rejected", "hidden"] },
+        "isActive": { "type": "boolean" },
+        "rejectionReason": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["merchantId", "merchantUid", "merchantName", "nameAr", "descriptionAr", "category", "basePrice", "salePrice", "suggestedCommission", "affiliateCommission", "platformFee", "merchantNet", "stock", "shippingMode", "shippingCost", "status", "isActive", "createdAt", "updatedAt"]
+    },
+    "ProductMedia": {
+      "title": "ProductMedia",
+      "description": "Marketing media assets (images, videos, ad copy) for a product.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "merchantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "merchantUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "mediaType": { "type": "string", "enum": ["image", "video", "ad_copy"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "url": { "type": "string", "maxLength": 300000 },
+        "textContent": { "type": "string", "maxLength": 2500 },
+        "sortOrder": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "merchantId", "merchantUid", "mediaType", "title", "url", "textContent", "sortOrder", "createdAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer order attributed strictly to the signed-in affiliate UID with immutable financial snapshots.",
+      "type": "object",
+      "properties": {
+        "orderNumber": { "type": "string", "minLength": 5, "maxLength": 40, "pattern": "^[A-Z0-9\\-]+$" },
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "productName": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "merchantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "merchantUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "merchantName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "affiliateUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "affiliateName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "quantity": { "type": "number" },
+        "unitPriceSnapshot": { "type": "number" },
+        "affiliateCommissionPerUnitSnapshot": { "type": "number" },
+        "platformFeePerUnitSnapshot": { "type": "number" },
+        "merchantNetPerUnitSnapshot": { "type": "number" },
+        "subtotal": { "type": "number" },
+        "shippingCost": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "totalAffiliateCommission": { "type": "number" },
+        "totalPlatformFee": { "type": "number" },
+        "totalMerchantNet": { "type": "number" },
+        "customerName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "customerPhone": { "type": "string", "minLength": 8, "maxLength": 25 },
+        "customerAltPhone": { "type": "string", "maxLength": 25 },
+        "governorate": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "city": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "address": { "type": "string", "minLength": 5, "maxLength": 300 },
+        "paymentMethod": { "type": "string", "enum": ["cod", "electronic"] },
+        "paymentStatus": { "type": "string", "enum": ["unpaid", "pending", "paid", "refunded"] },
+        "shippingMode": { "type": "string", "enum": ["merchant", "platform"] },
+        "courierName": { "type": "string", "maxLength": 100 },
+        "trackingNumber": { "type": "string", "maxLength": 100 },
+        "deliveryProofUrl": { "type": "string", "maxLength": 500 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "cancelReason": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "enum": ["New", "Pending Confirmation", "Confirmed", "Processing", "Shipped", "Out for Delivery", "Delivered", "Cancelled", "Returned"] },
+        "statusHistory": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderNumber", "productId", "productName", "merchantId", "merchantUid", "merchantName", "affiliateUid", "affiliateName", "quantity", "unitPriceSnapshot", "affiliateCommissionPerUnitSnapshot", "platformFeePerUnitSnapshot", "merchantNetPerUnitSnapshot", "subtotal", "shippingCost", "totalAmount", "totalAffiliateCommission", "totalPlatformFee", "totalMerchantNet", "customerName", "customerPhone", "governorate", "city", "address", "paymentMethod", "paymentStatus", "shippingMode", "status", "statusHistory", "createdAt", "updatedAt"]
+    },
+    "Commission": {
+      "title": "Commission",
+      "description": "Immutable-keyed ledger entry per order (docId == orderId to prevent duplicate commissions).",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "orderNumber": { "type": "string", "minLength": 5, "maxLength": 40 },
+        "affiliateUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "merchantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "merchantUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "amount": { "type": "number" },
+        "platformFee": { "type": "number" },
+        "merchantNet": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "under_review", "available", "withdrawn", "rejected"] },
+        "reason": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "orderNumber", "affiliateUid", "merchantId", "merchantUid", "productId", "amount", "platformFee", "merchantNet", "status", "reason", "createdAt", "updatedAt"]
+    },
+    "Shipment": {
+      "title": "Shipment",
+      "description": "Shipment tracking details keyed by orderId.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string" },
+        "orderNumber": { "type": "string" },
+        "merchantId": { "type": "string" },
+        "merchantUid": { "type": "string" },
+        "affiliateUid": { "type": "string" },
+        "shippingMode": { "type": "string", "enum": ["merchant", "platform"] },
+        "responsibleParty": { "type": "string", "enum": ["merchant", "platform"] },
+        "courierName": { "type": "string", "maxLength": 100 },
+        "trackingNumber": { "type": "string", "maxLength": 100 },
+        "shippingCost": { "type": "number" },
+        "deliveryProofUrl": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["pending", "preparing", "shipped", "out_for_delivery", "delivered", "returned", "cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "orderNumber", "merchantId", "merchantUid", "affiliateUid", "shippingMode", "responsibleParty", "courierName", "trackingNumber", "shippingCost", "status", "createdAt", "updatedAt"]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Payment collection record keyed by orderId.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string" },
+        "orderNumber": { "type": "string" },
+        "merchantId": { "type": "string" },
+        "merchantUid": { "type": "string" },
+        "affiliateUid": { "type": "string" },
+        "amount": { "type": "number" },
+        "method": { "type": "string", "enum": ["cod", "electronic"] },
+        "status": { "type": "string", "enum": ["pending", "collected", "verified", "refunded"] },
+        "reference": { "type": "string", "maxLength": 120 },
+        "collectedBy": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "orderNumber", "merchantId", "merchantUid", "affiliateUid", "amount", "method", "status", "reference", "collectedBy", "createdAt", "updatedAt"]
+    },
+    "Withdrawal": {
+      "title": "Withdrawal",
+      "description": "Affiliate withdrawal request backed by locked commission IDs.",
+      "type": "object",
+      "properties": {
+        "affiliateUid": { "type": "string" },
+        "affiliateName": { "type": "string" },
+        "amount": { "type": "number" },
+        "method": { "type": "string", "enum": ["mobile_wallet", "bank_transfer", "other"] },
+        "beneficiaryName": { "type": "string", "maxLength": 120 },
+        "accountDetails": { "type": "string", "maxLength": 240 },
+        "status": { "type": "string", "enum": ["new", "under_review", "approved", "transferring", "completed", "rejected"] },
+        "commissionIds": { "type": "array" },
+        "transferReference": { "type": "string", "maxLength": 120 },
+        "adminNote": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["affiliateUid", "affiliateName", "amount", "method", "beneficiaryName", "accountDetails", "status", "commissionIds", "createdAt", "updatedAt"]
+    },
+    "WithdrawalLock": {
+      "title": "WithdrawalLock",
+      "description": "Unique lock document per commissionId preventing duplicate withdrawal requests on the same balance.",
+      "type": "object",
+      "properties": {
+        "commissionId": { "type": "string" },
+        "withdrawalId": { "type": "string" },
+        "affiliateUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["commissionId", "withdrawalId", "affiliateUid", "createdAt"]
+    },
+    "Settlement": {
+      "title": "Settlement",
+      "description": "Financial settlement record between the platform and merchants or affiliates.",
+      "type": "object",
+      "properties": {
+        "partyType": { "type": "string", "enum": ["merchant", "affiliate"] },
+        "partyId": { "type": "string" },
+        "partyUid": { "type": "string" },
+        "partyName": { "type": "string" },
+        "grossSales": { "type": "number" },
+        "affiliateCommissions": { "type": "number" },
+        "platformFees": { "type": "number" },
+        "shippingDeductions": { "type": "number" },
+        "netAmount": { "type": "number" },
+        "reference": { "type": "string", "maxLength": 120 },
+        "note": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["pending", "paid"] },
+        "createdByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["partyType", "partyId", "partyUid", "partyName", "grossSales", "affiliateCommissions", "platformFees", "shippingDeductions", "netAmount", "reference", "note", "status", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "User notification record for approvals, orders, shipments, and payouts.",
+      "type": "object",
+      "properties": {
+        "recipientUid": { "type": "string" },
+        "titleAr": { "type": "string", "maxLength": 140 },
+        "messageAr": { "type": "string", "maxLength": 500 },
+        "type": { "type": "string", "enum": ["approval", "order", "product", "commission", "withdrawal", "system"] },
+        "relatedId": { "type": "string", "maxLength": 128 },
+        "isRead": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipientUid", "titleAr", "messageAr", "type", "relatedId", "isRead", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable audit trail for administrative and financial actions.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string" },
+        "actorEmail": { "type": "string", "maxLength": 160 },
+        "actorRole": { "type": "string", "enum": ["admin", "merchant", "affiliate"] },
+        "action": { "type": "string", "maxLength": 120 },
+        "targetType": { "type": "string", "maxLength": 60 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorEmail", "actorRole", "action", "targetType", "targetId", "details", "createdAt"]
+    },
+    "PlatformConfig": {
+      "title": "PlatformConfig",
+      "description": "Global platform configuration (minimum withdrawal, default platform fee %, default shipping cost).",
+      "type": "object",
+      "properties": {
+        "minWithdrawalAmount": { "type": "number" },
+        "defaultPlatformFeePercent": { "type": "number" },
+        "defaultShippingCost": { "type": "number" },
+        "withdrawalMethodsLabel": { "type": "string", "maxLength": 240 },
+        "supportPhone": { "type": "string", "maxLength": 30 },
+        "supportEmail": { "type": "string", "maxLength": 160 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["minWithdrawalAmount", "defaultPlatformFeePercent", "defaultShippingCost", "withdrawalMethodsLabel", "supportPhone", "supportEmail", "updatedAt"]
     }
   },
   "firestore": {
-    "/admins/{adminUid}": {
-      "schema": { "$ref": "#/entities/AdminUser" },
-      "description": "Authorized admin UIDs."
-    },
-    "/categories/{categoryId}": {
-      "schema": { "$ref": "#/entities/Category" },
-      "description": "Digital product categories."
-    },
-    "/products/{productId}": {
-      "schema": { "$ref": "#/entities/Product" },
-      "description": "Digital subscriptions and services catalog."
-    },
-    "/ebooks/{ebookId}": {
-      "schema": { "$ref": "#/entities/Ebook" },
-      "description": "Standalone E-Books catalog collection."
-    },
-    "/ebooks/{ebookId}/private/{docId}": {
-      "schema": { "$ref": "#/entities/EbookPrivateFile" },
-      "description": "Protected E-Book PDF storage pointers restricted to admins and verified buyers."
-    },
-    "/ebooks/{ebookId}/private/{docId}/chunks/{chunkId}": {
-      "schema": { "$ref": "#/entities/EbookFileChunk" },
-      "description": "Protected E-Book PDF chunks restricted to admins and verified buyers."
-    },
-    "/users/{userId}": {
-      "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "Private customer profile records."
-    },
-    "/users/{userId}/wishlist/{productId}": {
-      "schema": { "$ref": "#/entities/WishlistItem" },
-      "description": "Customer wishlist items."
-    },
-    "/users/{userId}/library/{ebookId}": {
-      "schema": { "$ref": "#/entities/LibraryEntitlement" },
-      "description": "Purchased E-Book entitlements granted only by admins after payment verification."
-    },
-    "/users/{userId}/notifications/{notificationId}": {
-      "schema": { "$ref": "#/entities/UserNotification" },
-      "description": "Order progress notifications for a customer."
-    },
-    "/coupons/{couponCode}": {
-      "schema": { "$ref": "#/entities/Coupon" },
-      "description": "Discount coupons."
-    },
-    "/orders/{orderId}": {
-      "schema": { "$ref": "#/entities/Order" },
-      "description": "Customer orders."
-    },
-    "/orders/{orderId}/paymentProofs/{proofId}": {
-      "schema": { "$ref": "#/entities/OrderPaymentProof" },
-      "description": "Manual payment proof screenshots and references."
-    },
-    "/orders/{orderId}/delivery/{deliveryId}": {
-      "schema": { "$ref": "#/entities/OrderDelivery" },
-      "description": "Private digital subscription activation details."
-    },
-    "/reviews/{reviewId}": {
-      "schema": { "$ref": "#/entities/Review" },
-      "description": "Customer product reviews."
-    },
-    "/banners/{bannerId}": {
-      "schema": { "$ref": "#/entities/Banner" },
-      "description": "Homepage promotional banners."
-    },
-    "/faqs/{faqId}": {
-      "schema": { "$ref": "#/entities/FaqItem" },
-      "description": "Frequently asked questions."
-    },
-    "/settings/{settingId}": {
-      "schema": { "$ref": "#/entities/StoreSettings" },
-      "description": "Public store configuration document (store)."
-    },
-    "/contactMessages/{messageId}": {
-      "schema": { "$ref": "#/entities/ContactMessage" },
-      "description": "Customer support inquiries."
-    },
-    "/paymentGateways/{gatewayId}": {
-      "schema": { "$ref": "#/entities/PaymentGateway" },
-      "description": "Configurable store payment gateways managed by the owner."
-    },
-    "/whatsappNumbers/{waId}": {
-      "schema": { "$ref": "#/entities/WhatsAppNumberItem" },
-      "description": "Configurable WhatsApp support numbers managed by the owner."
-    },
-    "/homepageConfigs/{configId}": {
-      "schema": { "$ref": "#/entities/HomepageConfig" },
-      "description": "Homepage hero banner and section configuration document (main)."
-    },
-    "/shippingZones/{zoneId}": {
-      "schema": { "$ref": "#/entities/ShippingZone" },
-      "description": "Governorate or area shipping rates configured by admin."
-    },
-    "/shippingConfigs/{configId}": {
-      "schema": { "$ref": "#/entities/ShippingConfig" },
-      "description": "Global shipping configuration document (main)."
-    }
+    "/users/{userId}": { "schema": "User", "description": "User profiles and RBAC role pointers." },
+    "/merchants/{merchantId}": { "schema": "Merchant", "description": "Merchants/factories profiles." },
+    "/affiliates/{affiliateId}": { "schema": "Affiliate", "description": "Affiliate marketers profiles." },
+    "/products/{productId}": { "schema": "Product", "description": "Multi-vendor catalog products." },
+    "/product_media/{mediaId}": { "schema": "ProductMedia", "description": "Product marketing media library." },
+    "/orders/{orderId}": { "schema": "Order", "description": "Customer orders attributed to affiliates." },
+    "/commissions/{orderId}": { "schema": "Commission", "description": "Single ledger record per order (idempotent)." },
+    "/shipments/{orderId}": { "schema": "Shipment", "description": "Shipment tracking per order." },
+    "/payments/{orderId}": { "schema": "Payment", "description": "Payment collection record per order." },
+    "/withdrawals/{withdrawalId}": { "schema": "Withdrawal", "description": "Affiliate withdrawal requests." },
+    "/withdrawal_locks/{commissionId}": { "schema": "WithdrawalLock", "description": "Prevent double withdrawal on the same commission." },
+    "/settlements/{settlementId}": { "schema": "Settlement", "description": "Financial settlements ledger." },
+    "/notifications/{notificationId}": { "schema": "Notification", "description": "In-app notifications." },
+    "/audit_logs/{logId}": { "schema": "AuditLog", "description": "Immutable administrative & financial audit trail." },
+    "/platform_config/{configId}": { "schema": "PlatformConfig", "description": "Global platform configuration." }
   }
 }

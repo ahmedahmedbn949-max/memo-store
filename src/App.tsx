@@ -1,88 +1,73 @@
 import React from 'react';
-import { CartDrawer } from './components/CartDrawer';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { Footer } from './components/Footer';
-import { Header } from './components/Header';
-import { ToastContainer, WhatsAppWidget } from './components/WhatsAppWidget';
-import { StoreProvider, useStore } from './context/StoreContext';
-import { AccountPage } from './pages/AccountPage';
-import { AdminDashboardPage } from './pages/AdminDashboardPage';
-import { CartPage } from './pages/CartPage';
-import { CatalogPage } from './pages/CatalogPage';
-import { CheckoutPage } from './pages/CheckoutPage';
-import { ContactPage } from './pages/ContactPage';
-import { EbookDetailPage } from './pages/EbookDetailPage';
-import { EbooksPage } from './pages/EbooksPage';
-import { FaqPage } from './pages/FaqPage';
-import { HomePage } from './pages/HomePage';
-import { OrderConfirmationPage } from './pages/OrderConfirmationPage';
-import { PoliciesPage } from './pages/PoliciesPage';
-import { ProductDetailPage } from './pages/ProductDetailPage';
-import { TrackOrderPage } from './pages/TrackOrderPage';
-import { WhyUsPage } from './pages/WhyUsPage';
-import { WishlistPage } from './pages/WishlistPage';
+import { PlatformToastContainer, PublicFooter, PublicHeader } from './components/platform/PublicShell';
+import { AdminDashboardPage } from './pages/platform/AdminDashboardPage';
+import { AffiliateDashboardPage } from './pages/platform/AffiliateDashboardPage';
+import { JoinAffiliatePage, JoinMerchantPage, LoginPage, RegisterPage } from './pages/platform/AuthOnboardingPages';
+import { LandingPage } from './pages/platform/LandingPage';
+import { MerchantDashboardPage } from './pages/platform/MerchantDashboardPage';
+import { PublicCatalogPage, PublicProductDetailPage } from './pages/platform/PublicCatalogPage';
+import { AboutPage, ContactPage, HowItWorksPage, LegalPage } from './pages/platform/PublicInfoPages';
+import { PlatformProvider, usePlatform } from './platform/PlatformContext';
 
 function AppRouter() {
-  const { currentPath } = useStore();
+  const { currentPath } = usePlatform();
   const basePath = currentPath.split('?')[0].replace(/\/+$/, '') || '/';
 
-  let content: React.ReactNode;
+  // Role dashboards render with their own dedicated RTL sidebar layout
+  if (basePath === '/admin' || basePath === '/merchant' || basePath === '/affiliate') {
+    return (
+      <>
+        {basePath === '/admin' ? (
+          <AdminDashboardPage />
+        ) : basePath === '/merchant' ? (
+          <MerchantDashboardPage />
+        ) : (
+          <AffiliateDashboardPage />
+        )}
+        <PlatformToastContainer />
+      </>
+    );
+  }
 
+  let content: React.ReactNode;
   if (basePath === '/') {
-    content = <HomePage />;
-  } else if (basePath === '/ebooks') {
-    content = <EbooksPage />;
-  } else if (basePath.startsWith('/ebook/')) {
-    const ebookId = decodeURIComponent(basePath.slice('/ebook/'.length));
-    content = <EbookDetailPage ebookId={ebookId} />;
+    content = <LandingPage />;
+  } else if (basePath === '/about') {
+    content = <AboutPage />;
+  } else if (basePath === '/how-it-works') {
+    content = <HowItWorksPage />;
   } else if (basePath === '/products') {
-    content = <CatalogPage />;
-  } else if (basePath.startsWith('/category/')) {
-    const catSlug = decodeURIComponent(basePath.slice('/category/'.length));
-    content = <CatalogPage initialCategorySlug={catSlug} />;
+    content = <PublicCatalogPage />;
   } else if (basePath.startsWith('/product/')) {
-    const slug = decodeURIComponent(basePath.slice('/product/'.length));
-    content = <ProductDetailPage slug={slug} />;
-  } else if (basePath === '/cart') {
-    content = <CartPage />;
-  } else if (basePath === '/checkout') {
-    content = <CheckoutPage />;
-  } else if (basePath.startsWith('/order-confirmation/')) {
-    const orderId = decodeURIComponent(basePath.slice('/order-confirmation/'.length));
-    content = <OrderConfirmationPage orderId={orderId} />;
-  } else if (basePath === '/track-order') {
-    content = <TrackOrderPage />;
-  } else if (basePath === '/faq') {
-    content = <FaqPage />;
-  } else if (basePath === '/why-us') {
-    content = <WhyUsPage />;
-  } else if (
-    basePath === '/policies' ||
-    basePath === '/privacy' ||
-    basePath === '/terms' ||
-    basePath === '/refund-policy'
-  ) {
-    content = <PoliciesPage />;
-  } else if (basePath === '/account') {
-    content = <AccountPage />;
-  } else if (basePath === '/wishlist') {
-    content = <WishlistPage />;
-  } else if (basePath === '/contact') {
+    const productId = decodeURIComponent(basePath.slice('/product/'.length));
+    content = <PublicProductDetailPage productId={productId} />;
+  } else if (basePath === '/join-merchant') {
+    content = <JoinMerchantPage />;
+  } else if (basePath === '/join-affiliate') {
+    content = <JoinAffiliatePage />;
+  } else if (basePath === '/login') {
+    content = <LoginPage />;
+  } else if (basePath === '/register') {
+    content = <RegisterPage />;
+  } else if (basePath === '/terms') {
+    content = <LegalPage type="terms" />;
+  } else if (basePath === '/privacy') {
+    content = <LegalPage type="privacy" />;
+  } else if (basePath === '/contact' || basePath === '/help') {
     content = <ContactPage />;
-  } else if (basePath === '/admin') {
-    content = <AdminDashboardPage />;
+  } else if (basePath === '/return-policy' || basePath === '/refund-policy') {
+    content = <LegalPage type="return" />;
   } else {
-    content = <HomePage />;
+    content = <LandingPage />;
   }
 
   return (
-    <div dir="rtl" className="min-h-screen flex flex-col bg-[#0B0B0B] text-[#F5F5F0]">
-      <Header />
+    <div dir="rtl" className="min-h-screen flex flex-col bg-[#F7F8FF] text-[#26324B]">
+      <PublicHeader />
       <main className="flex-1">{content}</main>
-      <Footer />
-      <CartDrawer />
-      <WhatsAppWidget />
-      <ToastContainer />
+      <PublicFooter />
+      <PlatformToastContainer />
     </div>
   );
 }
@@ -90,9 +75,9 @@ function AppRouter() {
 export default function App() {
   return (
     <ErrorBoundary>
-      <StoreProvider>
+      <PlatformProvider>
         <AppRouter />
-      </StoreProvider>
+      </PlatformProvider>
     </ErrorBoundary>
   );
 }

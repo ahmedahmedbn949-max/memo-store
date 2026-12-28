@@ -1,26 +1,117 @@
 @import "tailwindcss";
 
+@theme {
+  /* Official MemoStore Affiliate Brand Identity Tokens */
+  --color-royal-blue: #3346D3;
+  --color-royal-blue-hover: #2838B2;
+  --color-royal-blue-soft: #EEF0FD;
+  --color-premium-violet: #7657E8;
+  --color-premium-violet-soft: #F2EEFD;
+  --color-accent-cyan: #27C6DA;
+  --color-accent-cyan-text: #0E8FA3;
+  --color-accent-cyan-soft: #E9FAFC;
+  --color-deep-indigo: #20254A;
+  --color-deep-indigo-soft: #2A3162;
+
+  --color-surface-canvas: #F7F8FF;
+  --color-surface-white: #FFFFFF;
+  --color-surface-subtle: #FAFBFD;
+  --color-border-hairline: #E7EAF3;
+  --color-border-strong: #D3D9EC;
+
+  --color-text-main: #26324B;
+  --color-text-body: #55607A;
+  --color-text-secondary: #7B849A;
+
+  --color-success: #16A36A;
+  --color-success-soft: #E8F7F0;
+  --color-warning: #F59E0B;
+  --color-warning-text: #B45309;
+  --color-warning-soft: #FEF6E7;
+  --color-danger: #E5484D;
+  --color-danger-soft: #FDECEC;
+  --color-info: #2563EB;
+  --color-info-soft: #EBF2FF;
+
+  --font-sans: 'Cairo', system-ui, -apple-system, sans-serif;
+  --font-display: 'Cairo', system-ui, -apple-system, sans-serif;
+  --font-mono: 'IBM Plex Mono', monospace;
+}
+
 @layer base {
   :root {
-    --font-sans: 'IBM Plex Sans Arabic', system-ui, -apple-system, sans-serif;
-    --font-display: 'Playfair Display', 'IBM Plex Sans Arabic', serif;
-    --font-mono: 'IBM Plex Mono', monospace;
+    --color-primary: #3346D3;
+    --color-primary-hover: #2838B2;
+    --color-primary-soft: #EEF0FD;
+    --color-violet: #7657E8;
+    --color-violet-soft: #F2EEFD;
+    --color-cyan: #27C6DA;
+    --color-cyan-text: #0E8FA3;
+    --color-cyan-soft: #E9FAFC;
+    --color-indigo: #20254A;
+    --color-indigo-soft: #2A3162;
+
+    --color-bg: #F7F8FF;
+    --color-surface: #FFFFFF;
+    --color-surface-subtle: #FAFBFD;
+    --color-border: #E7EAF3;
+    --color-border-strong: #D3D9EC;
+
+    --color-text: #26324B;
+    --color-text-body: #55607A;
+    --color-text-secondary: #7B849A;
+
+    --color-success: #16A36A;
+    --color-success-soft: #E8F7F0;
+    --color-warning: #F59E0B;
+    --color-warning-text: #B45309;
+    --color-warning-soft: #FEF6E7;
+    --color-danger: #E5484D;
+    --color-danger-soft: #FDECEC;
+    --color-info: #2563EB;
+    --color-info-soft: #EBF2FF;
+
+    --shadow-card: 0 1px 2px rgba(32, 37, 74, 0.04), 0 8px 26px rgba(32, 37, 74, 0.055);
+    --shadow-card-hover: 0 8px 20px rgba(51, 70, 211, 0.09), 0 18px 40px rgba(32, 37, 74, 0.08);
+    --shadow-modal: 0 24px 64px rgba(32, 37, 74, 0.24);
+    --shadow-cta: 0 4px 14px rgba(51, 70, 211, 0.26);
+
+    --radius-card: 1rem;
+    --radius-card-lg: 1.125rem;
+    --radius-control: 0.75rem;
+    --space-section: 5rem;
   }
 
   html {
     font-family: var(--font-sans);
     scroll-behavior: smooth;
-    background-color: #0B0B0B;
-    color: #F5F5F0;
+    background-color: var(--color-bg);
+    color: var(--color-text);
+  }
+
+  body {
+    background-color: var(--color-bg);
+    color: var(--color-text);
   }
 
   h1, h2, h3 {
     text-wrap: balance;
+    color: var(--color-indigo);
+  }
+
+  input, select, textarea {
+    color-scheme: light;
+  }
+
+  *:focus-visible {
+    outline: 2px solid var(--color-cyan);
+    outline-offset: 2px;
   }
 }
 
 .font-brand {
   font-family: var(--font-display);
+  letter-spacing: -0.02em;
 }
 
 .font-mono-num {
@@ -30,6 +121,154 @@
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+.ds-gradient-brand {
+  background: linear-gradient(135deg, #3346D3 0%, #7657E8 100%);
+}
+
+.ds-gradient-accent {
+  background: linear-gradient(135deg, #3346D3 0%, #7657E8 55%, #27C6DA 100%);
+}
+
+.ds-gradient-indigo {
+  background: linear-gradient(160deg, #20254A 0%, #272E5F 62%, #3346D3 100%);
+}
+
+.ds-gradient-subtle {
+  background: linear-gradient(135deg, #EEF0FD 0%, #F2EEFD 55%, #E9FAFC 100%);
+}
+
+.ds-card {
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+}
+
+.ds-card-interactive {
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 180ms ease;
+}
+
+.ds-card-interactive:hover {
+  border-color: var(--color-border-strong);
+  box-shadow: var(--shadow-card-hover);
+  transform: translateY(-2px);
+}
+
+.ds-btn-primary {
+  background: linear-gradient(135deg, #3346D3 0%, #4C4AE0 100%);
+  color: #FFFFFF;
+  border-radius: var(--radius-control);
+  font-weight: 700;
+  transition: filter 160ms ease, transform 140ms ease, box-shadow 160ms ease;
+  box-shadow: var(--shadow-cta);
+}
+
+.ds-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+  box-shadow: 0 6px 18px rgba(51, 70, 211, 0.32);
+}
+
+.ds-btn-secondary {
+  background-color: #FFFFFF;
+  color: var(--color-indigo);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+  font-weight: 700;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+
+.ds-btn-secondary:hover:not(:disabled) {
+  background-color: var(--color-primary-soft);
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+
+.ds-btn-violet {
+  background-color: var(--color-violet-soft);
+  color: var(--color-violet);
+  border: 1px solid rgba(118, 87, 232, 0.3);
+  border-radius: var(--radius-control);
+  font-weight: 700;
+  transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+}
+
+.ds-btn-violet:hover:not(:disabled) {
+  background-color: var(--color-violet);
+  color: #FFFFFF;
+  border-color: var(--color-violet);
+}
+
+.ds-btn-cyan {
+  background-color: var(--color-cyan-soft);
+  color: var(--color-primary);
+  border: 1px solid rgba(39, 198, 218, 0.4);
+  border-radius: var(--radius-control);
+  font-weight: 700;
+  transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+}
+
+.ds-btn-cyan:hover:not(:disabled) {
+  background-color: var(--color-cyan);
+  color: #20254A;
+  border-color: var(--color-cyan);
+}
+
+.ds-btn-danger {
+  background-color: var(--color-danger-soft);
+  color: var(--color-danger);
+  border: 1px solid rgba(229, 72, 77, 0.3);
+  border-radius: var(--radius-control);
+  font-weight: 700;
+  transition: background-color 160ms ease, color 160ms ease;
+}
+
+.ds-btn-danger:hover:not(:disabled) {
+  background-color: var(--color-danger);
+  color: #FFFFFF;
+}
+
+.ds-input {
+  background-color: #FFFFFF;
+  border: 1px solid var(--color-border-strong);
+  color: var(--color-text);
+  border-radius: var(--radius-control);
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.ds-input::placeholder {
+  color: var(--color-text-secondary);
+}
+
+.ds-input:focus {
+  outline: none;
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px rgba(51, 70, 211, 0.14);
+}
+
+.ds-modal-backdrop {
+  background-color: rgba(32, 37, 74, 0.48);
+  backdrop-filter: blur(4px);
+}
+
+.ds-modal-panel {
+  background-color: #FFFFFF;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card-lg);
+  box-shadow: var(--shadow-modal);
+}
+
+.ds-table-head {
+  background-color: #FAFBFD;
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text-body);
 }
 
 @media (prefers-reduced-motion: reduce) {
