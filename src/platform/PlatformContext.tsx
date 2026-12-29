@@ -21,7 +21,9 @@ import type {
   MvOrder,
   MvProduct,
   PaymentRecord,
+  PlatformBanner,
   PlatformConfig,
+  PlatformHomepageConfig,
   PlatformNotification,
   PlatformUser,
   ProductMedia,
@@ -29,6 +31,7 @@ import type {
   Shipment,
   Withdrawal,
 } from './types';
+import { DEFAULT_HOMEPAGE_CONFIG } from './operations';
 
 export interface ToastMsg {
   id: string;
@@ -56,6 +59,9 @@ interface PlatformContextValue {
   isApprovedMerchant: boolean;
   isApprovedAffiliate: boolean;
   platformConfig: PlatformConfig;
+  homepageConfig: PlatformHomepageConfig;
+  publicBanners: PlatformBanner[];
+  adminBanners: PlatformBanner[];
   // Data slices (strictly scoped by RBAC in Firestore listeners)
   publicProducts: MvProduct[];
   merchants: Merchant[];
@@ -95,6 +101,9 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   const [merchantProfile, setMerchantProfile] = useState<Merchant | null>(null);
   const [affiliateProfile, setAffiliateProfile] = useState<Affiliate | null>(null);
   const [platformConfig, setPlatformConfig] = useState<PlatformConfig>(DEFAULT_CONFIG);
+  const [homepageConfig, setHomepageConfig] = useState<PlatformHomepageConfig>(DEFAULT_HOMEPAGE_CONFIG);
+  const [publicBanners, setPublicBanners] = useState<PlatformBanner[]>([]);
+  const [adminBanners, setAdminBanners] = useState<PlatformBanner[]>([]);
 
   const [publicProducts, setPublicProducts] = useState<MvProduct[]>([]);
   const [adminProducts, setAdminProducts] = useState<MvProduct[]>([]);
@@ -200,6 +209,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         setMerchants([]);
         setAffiliates([]);
         setAdminProducts([]);
+        setAdminBanners([]);
         setMerchantProducts([]);
         setProductMedia([]);
         return;
@@ -263,9 +273,53 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       }
     );
 
+    const unsubHomeCfg = onSnapshot(
+      doc(db, 'platform_homepage_config', 'main'),
+      (snap) => {
+        if (snap.exists()) {
+          const data = snap.data() as Partial<PlatformHomepageConfig>;
+          setHomepageConfig({
+            sectionOrder:
+              Array.isArray(data.sectionOrder) && data.sectionOrder.length > 0
+                ? data.sectionOrder
+                : DEFAULT_HOMEPAGE_CONFIG.sectionOrder,
+            visibility: {
+              ...DEFAULT_HOMEPAGE_CONFIG.visibility,
+              ...(data.visibility || {}),
+            },
+            featuredProductIds: Array.isArray(data.featuredProductIds) ? data.featuredProductIds : [],
+            bestsellerProductIds: Array.isArray(data.bestsellerProductIds) ? data.bestsellerProductIds : [],
+            newestProductIds: Array.isArray(data.newestProductIds) ? data.newestProductIds : [],
+            hiddenProductIds: Array.isArray(data.hiddenProductIds) ? data.hiddenProductIds : [],
+            updatedAt: data.updatedAt,
+          });
+        } else {
+          setHomepageConfig(DEFAULT_HOMEPAGE_CONFIG);
+        }
+      },
+      () => {
+        // Keep defaults quietly if homepage config hasn't been saved yet
+      }
+    );
+
+    const unsubPubBanners = onSnapshot(
+      query(collection(db, 'platform_banners'), where('isActive', '==', true), limit(50)),
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ ...(d.data() as Omit<PlatformBanner, 'id'>), id: d.id }))
+          .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+        setPublicBanners(list);
+      },
+      (err) => {
+        logFirestoreError(err, OperationType.LIST, 'platform_banners[public]');
+      }
+    );
+
     return () => {
       unsubCfg();
       unsubPubProds();
+      unsubHomeCfg();
+      unsubPubBanners();
     };
   }, []);
 
@@ -388,6 +442,16 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
           query(collection(db, 'audit_logs'), limit(200)),
           (s) => setAuditLogs(sortByCreatedDesc(s.docs.map((d) => ({ ...(d.data() as Omit<AuditLog, 'id'>), id: d.id })))),
           (e) => logFirestoreError(e, OperationType.LIST, 'audit_logs[admin]')
+        ),
+        onSnapshot(
+          query(collection(db, 'platform_banners'), limit(100)),
+          (s) =>
+            setAdminBanners(
+              s.docs
+                .map((d) => ({ ...(d.data() as Omit<PlatformBanner, 'id'>), id: d.id }))
+                .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
+            ),
+          (e) => logFirestoreError(e, OperationType.LIST, 'platform_banners[admin]')
         )
       );
     } else if (merchantProfile) {
@@ -479,6 +543,9 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     isApprovedMerchant,
     isApprovedAffiliate,
     platformConfig,
+    homepageConfig,
+    publicBanners,
+    adminBanners,
     publicProducts,
     merchants,
     affiliates,

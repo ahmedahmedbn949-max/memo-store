@@ -316,3 +316,45 @@ export interface PlatformConfig {
   supportEmail: string;
   updatedAt?: FirestoreTimestampLike;
 }
+
+export type BannerPlacement = 'hero' | 'section';
+
+export type HomepageSectionKey =
+  | 'hero'
+  | 'pillars'
+  | 'commission_example'
+  | 'how_it_works'
+  | 'sections'
+  | 'featured_products'
+  | 'bestsellers'
+  | 'newest'
+  | 'role_split';
+
+export interface PlatformBanner {
+  id: string;
+  placement: BannerPlacement;
+  sectionSlug: string;
+  titleAr: string;
+  descriptionAr: string;
+  desktopImageUrl: string;
+  mobileImageUrl: string;
+  storagePathDesktop?: string;
+  storagePathMobile?: string;
+  ctaText: string;
+  ctaLink: string;
+  sortOrder: number;
+  isActive: boolean;
+  createdAt?: FirestoreTimestampLike;
+  updatedAt?: FirestoreTimestampLike;
+}
+
+export interface PlatformHomepageConfig {
+  sectionOrder: HomepageSectionKey[];
+  visibility: Record<string, boolean>;
+  featuredProductIds: string[];
+  bestsellerProductIds: string[];
+  newestProductIds: string[];
+  hiddenProductIds: string[];
+  updatedAt?: FirestoreTimestampLike;
+}
+

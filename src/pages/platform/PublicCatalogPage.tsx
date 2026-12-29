@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Copy, Download, ExternalLink, Lock, Search } from 'lucide-react';
 import { MediaImage } from '../../components/platform/StatusLabel';
+import { sanitizeBannerLink } from '../../platform/bannerStorage';
 import {
   formatEGP,
   getExtraProductCategories,
@@ -19,7 +20,7 @@ function readCategoryFromPath(path: string): string {
 }
 
 export function PublicCatalogPage() {
-  const { publicProducts, loading, isApprovedAffiliate, isAdmin, currentPath, navigate } = usePlatform();
+  const { publicProducts, publicBanners, loading, isApprovedAffiliate, isAdmin, currentPath, navigate } = usePlatform();
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState(() => readCategoryFromPath(currentPath));
 
@@ -42,6 +43,15 @@ export function PublicCatalogPage() {
   );
 
   const activeSection = useMemo(() => getSectionBySlugOrCategory(category), [category]);
+
+  const activeSectionBanner = useMemo(() => {
+    if (!activeSection) return null;
+    return (
+      publicBanners.find(
+        (b) => b.placement === 'section' && b.isActive && b.sectionSlug === activeSection.slug
+      ) || null
+    );
+  }, [publicBanners, activeSection]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -137,6 +147,43 @@ export function PublicCatalogPage() {
           );
         })}
       </div>
+
+      {activeSectionBanner && (
+        <div className="relative rounded-[18px] overflow-hidden border border-[#E7EAF3] shadow-[0_12px_32px_rgba(32,37,74,0.12)] min-h-[160px] sm:min-h-[210px] bg-[#20254A]">
+          <MediaImage
+            src={activeSectionBanner.desktopImageUrl || activeSectionBanner.mobileImageUrl}
+            alt={activeSectionBanner.titleAr}
+            className="hidden sm:block w-full h-56 object-cover"
+          />
+          <MediaImage
+            src={activeSectionBanner.mobileImageUrl || activeSectionBanner.desktopImageUrl}
+            alt={activeSectionBanner.titleAr}
+            className="sm:hidden w-full h-44 object-cover"
+          />
+          <div className="absolute inset-0 bg-gradient-to-l from-[#20254A]/90 via-[#20254A]/55 to-transparent" />
+          <div className="absolute inset-0 p-5 sm:p-8 flex flex-col justify-center gap-2 max-w-xl">
+            <h2 className="text-xl sm:text-2xl font-extrabold text-white">{activeSectionBanner.titleAr}</h2>
+            {activeSectionBanner.descriptionAr && (
+              <p className="text-xs sm:text-sm text-[#E0E6FA] leading-relaxed line-clamp-2">
+                {activeSectionBanner.descriptionAr}
+              </p>
+            )}
+            {activeSectionBanner.ctaText && sanitizeBannerLink(activeSectionBanner.ctaLink) && (
+              <button
+                type="button"
+                onClick={() => {
+                  const safe = sanitizeBannerLink(activeSectionBanner.ctaLink);
+                  if (safe.startsWith('/')) navigate(safe);
+                  else if (safe) window.location.href = safe;
+                }}
+                className="self-start mt-1 px-4 py-2 text-xs ds-btn-primary cursor-pointer"
+              >
+                {activeSectionBanner.ctaText}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {loading ? (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">

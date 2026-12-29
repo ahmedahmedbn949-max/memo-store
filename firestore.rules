@@ -432,6 +432,56 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidPlatformBanner(data) {
+      return data.keys().hasAll([
+          'placement', 'sectionSlug', 'titleAr', 'descriptionAr',
+          'desktopImageUrl', 'mobileImageUrl', 'ctaText', 'ctaLink',
+          'sortOrder', 'isActive', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'placement', 'sectionSlug', 'titleAr', 'descriptionAr',
+          'desktopImageUrl', 'mobileImageUrl', 'storagePathDesktop', 'storagePathMobile',
+          'ctaText', 'ctaLink', 'sortOrder', 'isActive', 'createdAt', 'updatedAt'
+        ])
+        && data.placement in ['hero', 'section']
+        && data.sectionSlug is string && data.sectionSlug.size() <= 80
+        && data.titleAr is string && data.titleAr.size() >= 1 && data.titleAr.size() <= 140
+        && data.descriptionAr is string && data.descriptionAr.size() <= 600
+        && data.desktopImageUrl is string && data.desktopImageUrl.size() <= 300000
+        && data.mobileImageUrl is string && data.mobileImageUrl.size() <= 300000
+        && (!('storagePathDesktop' in data) || (data.storagePathDesktop is string && data.storagePathDesktop.size() <= 300))
+        && (!('storagePathMobile' in data) || (data.storagePathMobile is string && data.storagePathMobile.size() <= 300))
+        && data.ctaText is string && data.ctaText.size() <= 60
+        && data.ctaLink is string && data.ctaLink.size() <= 400
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 1000
+        && data.isActive is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlatformHomepageConfig(data) {
+      return data.keys().hasAll([
+          'sectionOrder', 'visibility', 'featuredProductIds',
+          'bestsellerProductIds', 'newestProductIds', 'hiddenProductIds', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'sectionOrder', 'visibility', 'featuredProductIds',
+          'bestsellerProductIds', 'newestProductIds', 'hiddenProductIds', 'updatedAt'
+        ])
+        && data.sectionOrder is list && data.sectionOrder.size() >= 1 && data.sectionOrder.size() <= 20
+        && data.sectionOrder[0] is string
+        && data.visibility is map && data.visibility.size() <= 20
+        && data.featuredProductIds is list && data.featuredProductIds.size() <= 40
+        && (data.featuredProductIds.size() == 0 || data.featuredProductIds[0] is string)
+        && data.bestsellerProductIds is list && data.bestsellerProductIds.size() <= 40
+        && (data.bestsellerProductIds.size() == 0 || data.bestsellerProductIds[0] is string)
+        && data.newestProductIds is list && data.newestProductIds.size() <= 40
+        && (data.newestProductIds.size() == 0 || data.newestProductIds[0] is string)
+        && data.hiddenProductIds is list && data.hiddenProductIds.size() <= 100
+        && (data.hiddenProductIds.size() == 0 || data.hiddenProductIds[0] is string)
+        && data.updatedAt is timestamp;
+    }
+
     // --- Connection Probe ---
     match /test/connection {
       allow get: if true;
@@ -446,6 +496,32 @@ service cloud.firestore {
       allow update: if isAdmin() && isValidId(configId) && configId == 'main'
         && isValidPlatformConfig(incoming()) && incoming().updatedAt == request.time;
       allow delete: if false;
+    }
+
+    // --- Platform Homepage Config (Public Read, Admin-Only Write) ---
+    match /platform_homepage_config/{configId} {
+      allow get: if isValidId(configId) && configId == 'main';
+      allow list: if isRootAdmin();
+      allow create: if isAdmin() && isValidId(configId) && configId == 'main'
+        && isValidPlatformHomepageConfig(incoming()) && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(configId) && configId == 'main'
+        && isValidPlatformHomepageConfig(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // --- Platform Banners (Public Active Read, Admin-Only Write/Delete) ---
+    match /platform_banners/{bannerId} {
+      allow get: if isValidId(bannerId) && (isAdmin() || resource.data.isActive == true);
+      allow list: if isRootAdmin() || resource.data.isActive == true;
+      allow create: if isAdmin() && isValidId(bannerId)
+        && isValidPlatformBanner(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(bannerId)
+        && isValidPlatformBanner(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(bannerId);
     }
 
     // --- Users (PII Isolated, No Self-Role Escalation) ---

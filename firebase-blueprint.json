@@ -323,6 +323,43 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["minWithdrawalAmount", "defaultPlatformFeePercent", "defaultShippingCost", "withdrawalMethodsLabel", "supportPhone", "supportEmail", "updatedAt"]
+    },
+    "PlatformBanner": {
+      "title": "PlatformBanner",
+      "description": "Admin-managed hero or department banner for MemoStore Affiliate storefront.",
+      "type": "object",
+      "properties": {
+        "placement": { "type": "string", "enum": ["hero", "section"] },
+        "sectionSlug": { "type": "string", "maxLength": 80 },
+        "titleAr": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "descriptionAr": { "type": "string", "maxLength": 600 },
+        "desktopImageUrl": { "type": "string", "maxLength": 300000 },
+        "mobileImageUrl": { "type": "string", "maxLength": 300000 },
+        "storagePathDesktop": { "type": "string", "maxLength": 300 },
+        "storagePathMobile": { "type": "string", "maxLength": 300 },
+        "ctaText": { "type": "string", "maxLength": 60 },
+        "ctaLink": { "type": "string", "maxLength": 400 },
+        "sortOrder": { "type": "number" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["placement", "sectionSlug", "titleAr", "descriptionAr", "desktopImageUrl", "mobileImageUrl", "ctaText", "ctaLink", "sortOrder", "isActive", "createdAt", "updatedAt"]
+    },
+    "PlatformHomepageConfig": {
+      "title": "PlatformHomepageConfig",
+      "description": "Admin-managed homepage layout, section order/visibility, and featured/bestseller/newest/hidden product selections.",
+      "type": "object",
+      "properties": {
+        "sectionOrder": { "type": "array" },
+        "visibility": { "type": "object" },
+        "featuredProductIds": { "type": "array" },
+        "bestsellerProductIds": { "type": "array" },
+        "newestProductIds": { "type": "array" },
+        "hiddenProductIds": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sectionOrder", "visibility", "featuredProductIds", "bestsellerProductIds", "newestProductIds", "hiddenProductIds", "updatedAt"]
     }
   },
   "firestore": {
@@ -340,6 +377,8 @@
     "/settlements/{settlementId}": { "schema": "Settlement", "description": "Financial settlements ledger." },
     "/notifications/{notificationId}": { "schema": "Notification", "description": "In-app notifications." },
     "/audit_logs/{logId}": { "schema": "AuditLog", "description": "Immutable administrative & financial audit trail." },
-    "/platform_config/{configId}": { "schema": "PlatformConfig", "description": "Global platform configuration." }
+    "/platform_config/{configId}": { "schema": "PlatformConfig", "description": "Global platform configuration." },
+    "/platform_banners/{bannerId}": { "schema": "PlatformBanner", "description": "Admin-managed hero and section banners." },
+    "/platform_homepage_config/{configId}": { "schema": "PlatformHomepageConfig", "description": "Admin-managed homepage layout and product curation." }
   }
 }

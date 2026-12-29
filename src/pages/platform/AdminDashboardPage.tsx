@@ -7,6 +7,7 @@ import {
   Edit3,
   Eye,
   LayoutDashboard,
+  LayoutTemplate,
   Package,
   Plus,
   Search,
@@ -21,6 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import { AdminAnalyticsCharts } from '../../components/platform/AdminCharts';
+import { AdminStorefrontSection } from '../../components/platform/AdminStorefrontSection';
 import { BrandLogoMark } from '../../components/platform/BrandLogo';
 import { DashboardLayout, KpiBlock, type DashboardNavItem } from '../../components/platform/DashboardLayout';
 import { PaginationBar, usePagination } from '../../components/platform/UiPrimitives';
@@ -87,7 +89,7 @@ import type {
   WithdrawalStatus,
 } from '../../platform/types';
 
-type AdminTab = 'overview' | 'affiliates' | 'merchants' | 'products' | 'orders' | 'finance' | 'settings';
+type AdminTab = 'overview' | 'affiliates' | 'merchants' | 'products' | 'orders' | 'finance' | 'storefront' | 'settings';
 type FinanceSection = 'commissions' | 'withdrawals' | 'settlements';
 
 const inputCls = 'w-full px-3.5 py-2.5 text-sm ds-input';
@@ -338,6 +340,7 @@ export function AdminDashboardPage() {
     { key: 'products', label: 'المنتجات والمراجعة', icon: Package, badgeCount: overview.pendingProducts },
     { key: 'orders', label: 'الطلبات والشحن', icon: ClipboardList, badgeCount: overview.newOrders },
     { key: 'finance', label: 'المالية والسحوبات', icon: Wallet, badgeCount: overview.pendingWithdrawals },
+    { key: 'storefront', label: 'إدارة واجهة المنصة', icon: LayoutTemplate },
     { key: 'settings', label: 'الإعدادات والسجل', icon: Settings },
   ];
 
@@ -1390,6 +1393,9 @@ export function AdminDashboardPage() {
           )}
         </div>
       )}
+
+      {/* 6.5 STOREFRONT & BANNER MANAGEMENT */}
+      {activeTab === 'storefront' && <AdminStorefrontSection />}
 
       {/* 7. SETTINGS & AUDIT LOGS */}
       {activeTab === 'settings' && (

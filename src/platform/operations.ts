@@ -9,13 +9,16 @@ import {
   type WriteBatch,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
+import { deleteBannerStorageObject, sanitizeBannerLink } from './bannerStorage';
 import { BRAND_IMAGES, ORDER_TO_SHIPMENT_STATUS } from './constants';
 import { calculatePricingBreakdown, roundMoney } from './ledger';
 import type {
   Affiliate,
   ApprovalStatus,
+  BannerPlacement,
   Commission,
   CommissionStatus,
+  HomepageSectionKey,
   Merchant,
   MvOrder,
   MvProduct,
@@ -25,6 +28,8 @@ import type {
   PaymentRecordStatus,
   PayoutMethod,
   PlatformConfig,
+  PlatformBanner,
+  PlatformHomepageConfig,
   ProductStatus,
   ShippingMode,
   Withdrawal,
@@ -1118,3 +1123,253 @@ export async function adminSeedInitialPlatformData(adminUid: string, adminEmail:
     handleFirestoreError(err, OperationType.WRITE, 'admin-seed-initial');
   }
 }
+
+export const DEFAULT_HOMEPAGE_SECTION_ORDER: HomepageSectionKey[] = [
+  'hero',
+  'pillars',
+  'commission_example',
+  'how_it_works',
+  'sections',
+  'featured_products',
+  'bestsellers',
+  'newest',
+  'role_split',
+];
+
+export const DEFAULT_HOMEPAGE_CONFIG: PlatformHomepageConfig = {
+  sectionOrder: [...DEFAULT_HOMEPAGE_SECTION_ORDER],
+  visibility: {
+    hero: true,
+    banners: true,
+    pillars: true,
+    commission_example: true,
+    how_it_works: true,
+    sections: true,
+    featured_products: true,
+    bestsellers: true,
+    newest: true,
+    role_split: true,
+  },
+  featuredProductIds: [],
+  bestsellerProductIds: [],
+  newestProductIds: [],
+  hiddenProductIds: [],
+};
+
+export async function adminSaveBanner(params: {
+  bannerId?: string;
+  placement: BannerPlacement;
+  sectionSlug: string;
+  titleAr: string;
+  descriptionAr: string;
+  desktopImageUrl: string;
+  mobileImageUrl: string;
+  storagePathDesktop?: string;
+  storagePathMobile?: string;
+  ctaText: string;
+  ctaLink: string;
+  sortOrder: number;
+  isActive: boolean;
+  adminUid: string;
+  adminEmail: string;
+}): Promise<string> {
+  const titleAr = clamp(params.titleAr, 140);
+  if (titleAr.length < 1) {
+    throw new Error('يرجى إدخال عنوان البانر.');
+  }
+  const safeLink = sanitizeBannerLink(params.ctaLink);
+  if (params.ctaLink.trim() && !safeLink) {
+    throw new Error('الرابط غير صالح. استخدم مساراً داخلياً يبدأ بـ / أو رابطاً يبدأ بـ https://');
+  }
+
+  const desktopImageUrl = (params.desktopImageUrl || '').trim();
+  const mobileImageUrl = (params.mobileImageUrl || '').trim();
+  if (desktopImageUrl.length > 300000 || mobileImageUrl.length > 300000) {
+    throw new Error('حجم الصورة يتجاوز الحد المسموح.');
+  }
+
+  const isEdit = Boolean(params.bannerId);
+  const bannerRef = isEdit
+    ? doc(db, 'platform_banners', params.bannerId!)
+    : doc(collection(db, 'platform_banners'));
+
+  const batch = writeBatch(db);
+  const baseData: Record<string, unknown> = {
+    placement: params.placement,
+    sectionSlug: params.placement === 'section' ? clamp(params.sectionSlug, 80) : '',
+    titleAr,
+    descriptionAr: clamp(params.descriptionAr, 600),
+    desktopImageUrl,
+    mobileImageUrl,
+    storagePathDesktop: clamp(params.storagePathDesktop, 300),
+    storagePathMobile: clamp(params.storagePathMobile, 300),
+    ctaText: clamp(params.ctaText, 60),
+    ctaLink: safeLink,
+    sortOrder: Math.max(0, Math.min(1000, Math.round(Number(params.sortOrder) || 0))),
+    isActive: Boolean(params.isActive),
+    updatedAt: serverTimestamp(),
+  };
+
+  if (isEdit) {
+    batch.update(bannerRef, baseData);
+  } else {
+    batch.set(bannerRef, {
+      ...baseData,
+      createdAt: serverTimestamp(),
+    });
+  }
+
+  appendAuditLog(
+    batch,
+    params.adminUid,
+    params.adminEmail,
+    'admin',
+    isEdit ? 'banner_updated' : 'banner_created',
+    'platform_banner',
+    bannerRef.id,
+    `${isEdit ? 'تعديل' : 'إضافة'} بانر (${params.placement}): ${titleAr}`
+  );
+
+  try {
+    await batch.commit();
+    return bannerRef.id;
+  } catch (err) {
+    handleFirestoreError(err, isEdit ? OperationType.UPDATE : OperationType.CREATE, `platform_banners/${bannerRef.id}`);
+  }
+}
+
+export async function adminToggleBannerActive(params: {
+  banner: PlatformBanner;
+  isActive: boolean;
+  adminUid: string;
+  adminEmail: string;
+}) {
+  const bannerRef = doc(db, 'platform_banners', params.banner.id);
+  const batch = writeBatch(db);
+  batch.update(bannerRef, {
+    isActive: Boolean(params.isActive),
+    updatedAt: serverTimestamp(),
+  });
+  appendAuditLog(
+    batch,
+    params.adminUid,
+    params.adminEmail,
+    'admin',
+    'banner_visibility',
+    'platform_banner',
+    params.banner.id,
+    `${params.isActive ? 'تفعيل' : 'إخفاء'} بانر: ${params.banner.titleAr}`
+  );
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `platform_banners/${params.banner.id}`);
+  }
+}
+
+export async function adminReorderBanners(params: {
+  orderedIds: string[];
+  adminUid: string;
+  adminEmail: string;
+}) {
+  if (params.orderedIds.length === 0) return;
+  const batch = writeBatch(db);
+  params.orderedIds.slice(0, 100).forEach((id, idx) => {
+    batch.update(doc(db, 'platform_banners', id), {
+      sortOrder: idx,
+      updatedAt: serverTimestamp(),
+    });
+  });
+  appendAuditLog(
+    batch,
+    params.adminUid,
+    params.adminEmail,
+    'admin',
+    'banner_reordered',
+    'platform_banner',
+    params.orderedIds[0],
+    `إعادة ترتيب ${params.orderedIds.length} بانر`
+  );
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, 'platform_banners[reorder]');
+  }
+}
+
+export async function adminDeleteBanner(params: {
+  banner: PlatformBanner;
+  adminUid: string;
+  adminEmail: string;
+}) {
+  const batch = writeBatch(db);
+  batch.delete(doc(db, 'platform_banners', params.banner.id));
+  appendAuditLog(
+    batch,
+    params.adminUid,
+    params.adminEmail,
+    'admin',
+    'banner_deleted',
+    'platform_banner',
+    params.banner.id,
+    `حذف بانر: ${params.banner.titleAr}`
+  );
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `platform_banners/${params.banner.id}`);
+  }
+  await Promise.all([
+    deleteBannerStorageObject(params.banner.storagePathDesktop),
+    deleteBannerStorageObject(params.banner.storagePathMobile),
+  ]);
+}
+
+export async function adminSaveHomepageConfig(params: {
+  config: Omit<PlatformHomepageConfig, 'updatedAt'>;
+  adminUid: string;
+  adminEmail: string;
+}) {
+  const cleanOrder = params.config.sectionOrder.filter((k) =>
+    DEFAULT_HOMEPAGE_SECTION_ORDER.includes(k)
+  );
+  for (const key of DEFAULT_HOMEPAGE_SECTION_ORDER) {
+    if (!cleanOrder.includes(key)) cleanOrder.push(key);
+  }
+
+  const cleanVisibility: Record<string, boolean> = {};
+  for (const k of [...DEFAULT_HOMEPAGE_SECTION_ORDER, 'banners']) {
+    cleanVisibility[k] = params.config.visibility[k] !== false;
+  }
+
+  const uniqueLimit = (list: string[], max: number) =>
+    Array.from(new Set(list.map((s) => s.trim()).filter(Boolean))).slice(0, max);
+
+  const cfgRef = doc(db, 'platform_homepage_config', 'main');
+  const batch = writeBatch(db);
+  batch.set(cfgRef, {
+    sectionOrder: cleanOrder.slice(0, 20),
+    visibility: cleanVisibility,
+    featuredProductIds: uniqueLimit(params.config.featuredProductIds, 40),
+    bestsellerProductIds: uniqueLimit(params.config.bestsellerProductIds, 40),
+    newestProductIds: uniqueLimit(params.config.newestProductIds, 40),
+    hiddenProductIds: uniqueLimit(params.config.hiddenProductIds, 100),
+    updatedAt: serverTimestamp(),
+  });
+  appendAuditLog(
+    batch,
+    params.adminUid,
+    params.adminEmail,
+    'admin',
+    'homepage_config_saved',
+    'platform_homepage_config',
+    'main',
+    'تحديث إعدادات الصفحة الرئيسية وترتيب الأقسام والمنتجات المميزة'
+  );
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'platform_homepage_config/main');
+  }
+}
+
