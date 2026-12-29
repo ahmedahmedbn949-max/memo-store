@@ -98,19 +98,100 @@ function ProductGridCards({
   );
 }
 
+function HeroSkeleton() {
+  return (
+    <section
+      className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 lg:pt-16"
+      aria-busy="true"
+      aria-label="جارٍ تحميل واجهة المنصة"
+    >
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-stretch">
+        <div className="lg:col-span-6 flex flex-col justify-center space-y-5">
+          <div className="h-3.5 w-52 rounded-full bg-[#EEF0FD] animate-pulse" />
+          <div className="space-y-3">
+            <div className="h-9 sm:h-11 w-full rounded-xl bg-[#EEF0FD] animate-pulse" />
+            <div className="h-9 sm:h-11 w-4/5 rounded-xl bg-[#EEF0FD] animate-pulse" />
+          </div>
+          <div className="space-y-2.5 max-w-xl pt-1">
+            <div className="h-4 w-full rounded-lg bg-[#F1F3FA] animate-pulse" />
+            <div className="h-4 w-11/12 rounded-lg bg-[#F1F3FA] animate-pulse" />
+            <div className="h-4 w-2/3 rounded-lg bg-[#F1F3FA] animate-pulse" />
+          </div>
+          <div className="flex flex-wrap items-center gap-3 pt-2">
+            <div className="h-11 w-36 rounded-xl bg-[#3346D3]/15 animate-pulse" />
+            <div className="h-11 w-40 rounded-xl bg-[#EEF0FD] animate-pulse" />
+          </div>
+        </div>
+
+        <div className="lg:col-span-6">
+          <div className="relative h-full min-h-[300px] lg:min-h-[420px] rounded-[18px] overflow-hidden border border-[#E7EAF3] shadow-[0_16px_44px_rgba(32,37,74,0.08)] bg-gradient-to-br from-[#EEF0FD] via-[#F7F8FF] to-[#E9FAFC] animate-pulse">
+            <div className="absolute bottom-5 start-5 end-5 flex items-end justify-between gap-4">
+              <div className="space-y-2 flex-1 max-w-xs">
+                <div className="h-3 w-28 rounded-full bg-[#3346D3]/20" />
+                <div className="h-4 w-56 rounded-lg bg-[#20254A]/15" />
+              </div>
+              <div className="flex items-center gap-1.5">
+                <div className="h-2 w-5 rounded-full bg-[#27C6DA]/50" />
+                <div className="h-2 w-2 rounded-full bg-[#20254A]/15" />
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function ProductGridSkeleton() {
+  return (
+    <div className="grid grid-cols-1 md:grid-cols-3 gap-6" aria-busy="true">
+      {[1, 2, 3].map((i) => (
+        <div key={i} className="ds-card overflow-hidden flex flex-col">
+          <div className="aspect-[4/3] w-full bg-[#EEF0FD] animate-pulse" />
+          <div className="p-5 space-y-3">
+            <div className="h-3 w-32 rounded-full bg-[#F1F3FA] animate-pulse" />
+            <div className="h-5 w-4/5 rounded-lg bg-[#EEF0FD] animate-pulse" />
+            <div className="pt-3 border-t border-[#E7EAF3] space-y-2.5">
+              <div className="flex justify-between">
+                <div className="h-3.5 w-16 rounded bg-[#F1F3FA] animate-pulse" />
+                <div className="h-3.5 w-20 rounded bg-[#EEF0FD] animate-pulse" />
+              </div>
+              <div className="h-9 w-full rounded-xl bg-[#EEF0FD] animate-pulse" />
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function LandingPage() {
-  const { publicProducts, publicBanners, homepageConfig, navigate, isApprovedAffiliate, isAdmin } = usePlatform();
+  const {
+    publicProducts,
+    publicBanners,
+    homepageConfig,
+    homepageConfigLoaded,
+    bannersLoaded,
+    loading,
+    navigate,
+    isApprovedAffiliate,
+    isAdmin,
+  } = usePlatform();
   const [bannerIdx, setBannerIdx] = useState(0);
 
   const heroBanners = useMemo(
     () =>
-      homepageConfig.visibility.banners === false
+      !homepageConfigLoaded || !bannersLoaded || homepageConfig.visibility.banners === false
         ? []
         : publicBanners
             .filter((b) => b.placement === 'hero' && b.isActive)
             .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)),
-    [publicBanners, homepageConfig.visibility.banners]
+    [publicBanners, homepageConfig.visibility.banners, homepageConfigLoaded, bannersLoaded]
   );
+
+  React.useEffect(() => {
+    setBannerIdx((prev) => (heroBanners.length > 0 ? prev % heroBanners.length : 0));
+  }, [heroBanners.length]);
 
   const safeBannerIdx = heroBanners.length > 0 ? bannerIdx % heroBanners.length : 0;
   const activeBanner = heroBanners[safeBannerIdx] || null;
@@ -171,6 +252,9 @@ export function LandingPage() {
 
     switch (key) {
       case 'hero': {
+        if (!homepageConfigLoaded || !bannersLoaded) {
+          return <HeroSkeleton key="hero" />;
+        }
         const desktopImg = activeBanner ? activeBanner.desktopImageUrl || activeBanner.mobileImageUrl : BRAND_IMAGES.hero;
         const mobileImg = activeBanner ? activeBanner.mobileImageUrl || activeBanner.desktopImageUrl : BRAND_IMAGES.hero;
         return (
@@ -228,13 +312,15 @@ export function LandingPage() {
               </div>
 
               <div className="lg:col-span-6">
-                <div className="relative h-full min-h-[300px] lg:min-h-[420px] rounded-[18px] overflow-hidden border border-[#E7EAF3] shadow-[0_16px_44px_rgba(32,37,74,0.14)] bg-white">
+                <div className="relative h-full min-h-[300px] lg:min-h-[420px] rounded-[18px] overflow-hidden border border-[#E7EAF3] shadow-[0_16px_44px_rgba(32,37,74,0.14)] bg-[#EEF0FD]">
                   <MediaImage
+                    key={`desk-${desktopImg}`}
                     src={desktopImg}
                     alt={activeBanner?.titleAr || 'عرض منتجات التجار والمصانع على منصة MemoStore Affiliate'}
                     className="hidden sm:block w-full h-full object-cover"
                   />
                   <MediaImage
+                    key={`mob-${mobileImg}`}
                     src={mobileImg}
                     alt={activeBanner?.titleAr || 'عرض منتجات التجار والمصانع على منصة MemoStore Affiliate'}
                     className="sm:hidden w-full h-full object-cover"
@@ -437,7 +523,7 @@ export function LandingPage() {
                         <Icon className="w-5 h-5" />
                       </span>
                       <span className="text-xs font-mono-num tabular-nums font-semibold text-[#7B849A]">
-                        {count} منتج
+                        {loading ? '...' : `${count} منتج`}
                       </span>
                     </div>
                     <div className="space-y-1">
@@ -462,7 +548,7 @@ export function LandingPage() {
                     <LayoutGrid className="w-5 h-5" />
                   </span>
                   <span className="text-xs font-mono-num tabular-nums font-semibold text-[#3346D3]">
-                    {publicProducts.length} منتج
+                    {loading ? '...' : `${publicProducts.length} منتج`}
                   </span>
                 </div>
                 <div className="space-y-1">
@@ -496,7 +582,9 @@ export function LandingPage() {
               </button>
             </div>
 
-            {featured.length === 0 ? (
+            {loading || !homepageConfigLoaded ? (
+              <ProductGridSkeleton />
+            ) : featured.length === 0 ? (
               <div className="ds-card p-12 text-center space-y-3">
                 <div className="w-12 h-12 rounded-2xl bg-[#EEF0FD] text-[#3346D3] flex items-center justify-center mx-auto">
                   <ShieldCheck className="w-6 h-6" />
@@ -629,6 +717,18 @@ export function LandingPage() {
         );
     }
   };
+
+  if (!homepageConfigLoaded) {
+    return (
+      <div className="space-y-16 sm:space-y-20 pb-12">
+        <HeroSkeleton />
+        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+          <div className="h-7 w-56 rounded-xl bg-[#EEF0FD] animate-pulse" />
+          <ProductGridSkeleton />
+        </section>
+      </div>
+    );
+  }
 
   return <div className="space-y-16 sm:space-y-20 pb-12">{orderedSections.map(renderSection)}</div>;
 }

@@ -20,7 +20,7 @@ function readCategoryFromPath(path: string): string {
 }
 
 export function PublicCatalogPage() {
-  const { publicProducts, publicBanners, loading, isApprovedAffiliate, isAdmin, currentPath, navigate } = usePlatform();
+  const { publicProducts, publicBanners, bannersLoaded, loading, isApprovedAffiliate, isAdmin, currentPath, navigate } = usePlatform();
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState(() => readCategoryFromPath(currentPath));
 
@@ -148,14 +148,21 @@ export function PublicCatalogPage() {
         })}
       </div>
 
-      {activeSectionBanner && (
+      {activeSection && !bannersLoaded ? (
+        <div
+          aria-busy="true"
+          className="relative rounded-[18px] overflow-hidden border border-[#E7EAF3] min-h-[160px] sm:min-h-[210px] h-44 sm:h-56 bg-gradient-to-l from-[#EEF0FD] via-[#F7F8FF] to-[#E9FAFC] animate-pulse"
+        />
+      ) : activeSectionBanner ? (
         <div className="relative rounded-[18px] overflow-hidden border border-[#E7EAF3] shadow-[0_12px_32px_rgba(32,37,74,0.12)] min-h-[160px] sm:min-h-[210px] bg-[#20254A]">
           <MediaImage
+            key={`desk-${activeSectionBanner.desktopImageUrl || activeSectionBanner.mobileImageUrl}`}
             src={activeSectionBanner.desktopImageUrl || activeSectionBanner.mobileImageUrl}
             alt={activeSectionBanner.titleAr}
             className="hidden sm:block w-full h-56 object-cover"
           />
           <MediaImage
+            key={`mob-${activeSectionBanner.mobileImageUrl || activeSectionBanner.desktopImageUrl}`}
             src={activeSectionBanner.mobileImageUrl || activeSectionBanner.desktopImageUrl}
             alt={activeSectionBanner.titleAr}
             className="sm:hidden w-full h-44 object-cover"
@@ -183,7 +190,7 @@ export function PublicCatalogPage() {
             )}
           </div>
         </div>
-      )}
+      ) : null}
 
       {loading ? (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">

@@ -146,6 +146,17 @@ export function MediaImage({
   fallbackTitle?: string;
 }) {
   const [failed, setFailed] = React.useState(false);
+  const [loaded, setLoaded] = React.useState(false);
+  const imgRef = React.useRef<HTMLImageElement | null>(null);
+
+  React.useEffect(() => {
+    setFailed(false);
+    if (imgRef.current && imgRef.current.complete && imgRef.current.naturalWidth > 0) {
+      setLoaded(true);
+    } else {
+      setLoaded(false);
+    }
+  }, [src]);
 
   if (!src || failed) {
     return (
@@ -159,11 +170,13 @@ export function MediaImage({
 
   return (
     <img
+      ref={imgRef}
       src={src}
       alt={alt}
       referrerPolicy="no-referrer"
+      onLoad={() => setLoaded(true)}
       onError={() => setFailed(true)}
-      className={className}
+      className={`${className} transition-opacity duration-300 ${loaded ? 'opacity-100' : 'opacity-0 bg-[#EEF0FD]'}`}
     />
   );
 }

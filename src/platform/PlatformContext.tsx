@@ -65,8 +65,10 @@ interface PlatformContextValue {
   isApprovedAffiliate: boolean;
   platformConfig: PlatformConfig;
   homepageConfig: PlatformHomepageConfig;
+  homepageConfigLoaded: boolean;
   referralConfig: ReferralConfig;
   publicBanners: PlatformBanner[];
+  bannersLoaded: boolean;
   adminBanners: PlatformBanner[];
   // Data slices (strictly scoped by RBAC in Firestore listeners)
   publicProducts: MvProduct[];
@@ -112,8 +114,10 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   const [affiliateProfile, setAffiliateProfile] = useState<Affiliate | null>(null);
   const [platformConfig, setPlatformConfig] = useState<PlatformConfig>(DEFAULT_CONFIG);
   const [homepageConfig, setHomepageConfig] = useState<PlatformHomepageConfig>(DEFAULT_HOMEPAGE_CONFIG);
+  const [homepageConfigLoaded, setHomepageConfigLoaded] = useState(false);
   const [referralConfig, setReferralConfig] = useState<ReferralConfig>(DEFAULT_REFERRAL_CONFIG);
   const [publicBanners, setPublicBanners] = useState<PlatformBanner[]>([]);
+  const [bannersLoaded, setBannersLoaded] = useState(false);
   const [adminBanners, setAdminBanners] = useState<PlatformBanner[]>([]);
 
   const [publicProducts, setPublicProducts] = useState<MvProduct[]>([]);
@@ -315,9 +319,10 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         } else {
           setHomepageConfig(DEFAULT_HOMEPAGE_CONFIG);
         }
+        setHomepageConfigLoaded(true);
       },
       () => {
-        // Keep defaults quietly if homepage config hasn't been saved yet
+        setHomepageConfigLoaded(true);
       }
     );
 
@@ -328,8 +333,10 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
           .map((d) => ({ ...(d.data() as Omit<PlatformBanner, 'id'>), id: d.id }))
           .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
         setPublicBanners(list);
+        setBannersLoaded(true);
       },
       (err) => {
+        setBannersLoaded(true);
         logFirestoreError(err, OperationType.LIST, 'platform_banners[public]');
       }
     );
@@ -613,8 +620,10 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     isApprovedAffiliate,
     platformConfig,
     homepageConfig,
+    homepageConfigLoaded,
     referralConfig,
     publicBanners,
+    bannersLoaded,
     adminBanners,
     publicProducts,
     merchants,
