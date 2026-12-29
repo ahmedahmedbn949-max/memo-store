@@ -1,23 +1,59 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Copy, Download, ExternalLink, Lock, Search } from 'lucide-react';
 import { MediaImage } from '../../components/platform/StatusLabel';
-import { formatEGP, PRODUCT_CATEGORIES, SHIPPING_MODE_LABELS } from '../../platform/constants';
+import {
+  formatEGP,
+  getExtraProductCategories,
+  getSectionBySlugOrCategory,
+  PLATFORM_SECTIONS,
+  productMatchesSection,
+  SHIPPING_MODE_LABELS,
+} from '../../platform/constants';
 import { usePlatform } from '../../platform/PlatformContext';
 
+function readCategoryFromPath(path: string): string {
+  const qs = path.split('?')[1] || '';
+  const raw = new URLSearchParams(qs).get('category') || 'all';
+  const matched = getSectionBySlugOrCategory(raw);
+  return matched ? matched.slug : raw || 'all';
+}
+
 export function PublicCatalogPage() {
-  const { publicProducts, loading, isApprovedAffiliate, isAdmin, navigate } = usePlatform();
+  const { publicProducts, loading, isApprovedAffiliate, isAdmin, currentPath, navigate } = usePlatform();
   const [search, setSearch] = useState('');
-  const [category, setCategory] = useState('all');
+  const [category, setCategory] = useState(() => readCategoryFromPath(currentPath));
+
+  useEffect(() => {
+    setCategory(readCategoryFromPath(currentPath));
+  }, [currentPath]);
+
+  const handleSelectCategory = (slugOrCat: string) => {
+    setCategory(slugOrCat);
+    const nextUrl =
+      slugOrCat === 'all' ? '/products' : `/products?category=${encodeURIComponent(slugOrCat)}`;
+    if (window.location.pathname + window.location.search !== nextUrl) {
+      window.history.replaceState({}, '', nextUrl);
+    }
+  };
+
+  const extraCategories = useMemo(
+    () => getExtraProductCategories(publicProducts.map((p) => p.category)),
+    [publicProducts]
+  );
+
+  const activeSection = useMemo(() => getSectionBySlugOrCategory(category), [category]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return publicProducts.filter((p) => {
-      if (category !== 'all' && p.category !== category) return false;
+      if (!productMatchesSection(p.category, category)) return false;
       if (!q) return true;
+      const sec = getSectionBySlugOrCategory(p.category);
       return (
         p.nameAr.toLowerCase().includes(q) ||
         p.merchantName.toLowerCase().includes(q) ||
-        p.category.toLowerCase().includes(q)
+        p.category.toLowerCase().includes(q) ||
+        (sec ? sec.labelAr.toLowerCase().includes(q) : false)
       );
     });
   }, [publicProducts, search, category]);
@@ -27,9 +63,17 @@ export function PublicCatalogPage() {
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
         <div className="space-y-2">
           <p className="text-xs font-bold text-[#7657E8]">كتالوج المنتجات المعتمدة</p>
-          <h1 className="text-3xl font-extrabold text-[#26324B]">تصفح المنتجات الجاهزة للتسويق</h1>
+          <h1 className="text-3xl font-extrabold text-[#26324B]">
+            {activeSection
+              ? activeSection.labelAr
+              : category !== 'all'
+              ? category
+              : 'تصفح المنتجات الجاهزة للتسويق'}
+          </h1>
           <p className="text-sm text-[#55607A]">
-            جميع المنتجات الظاهرة هنا معتمدة من الإدارة ومرفوعة من تجار ومصانع موثقة داخل مصر.
+            {activeSection
+              ? activeSection.descriptionAr
+              : 'جميع المنتجات الظاهرة هنا معتمدة من الإدارة ومرفوعة من تجار ومصانع موثقة داخل مصر.'}
           </p>
         </div>
 
@@ -39,39 +83,59 @@ export function PublicCatalogPage() {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="ابحث باسم المنتج أو التاجر..."
+            placeholder="ابحث باسم المنتج أو القسم أو التاجر..."
             className="w-full ps-10 pe-4 py-2.5 text-sm ds-input"
           />
         </div>
       </div>
 
-      {/* Interactive Category Filters */}
+      {/* Interactive Section Filters */}
       <div className="flex items-center gap-2 overflow-x-auto pb-2">
         <button
           type="button"
-          onClick={() => setCategory('all')}
+          onClick={() => handleSelectCategory('all')}
           className={`px-3.5 py-2 rounded-[10px] text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
             category === 'all'
               ? 'bg-[#3346D3] text-white shadow-sm'
               : 'bg-white text-[#55607A] hover:text-[#3346D3] border border-[#E7EAF3]'
           }`}
         >
-          الكل ({publicProducts.length})
+          جميع المنتجات ({publicProducts.length})
         </button>
-        {PRODUCT_CATEGORIES.map((cat) => (
-          <button
-            key={cat}
-            type="button"
-            onClick={() => setCategory(cat)}
-            className={`px-3.5 py-2 rounded-[10px] text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-              category === cat
-                ? 'bg-[#3346D3] text-white shadow-sm'
-                : 'bg-white text-[#55607A] hover:text-[#3346D3] border border-[#E7EAF3]'
-            }`}
-          >
-            {cat}
-          </button>
-        ))}
+        {PLATFORM_SECTIONS.map((sec) => {
+          const count = publicProducts.filter((p) => productMatchesSection(p.category, sec.slug)).length;
+          return (
+            <button
+              key={sec.slug}
+              type="button"
+              onClick={() => handleSelectCategory(sec.slug)}
+              className={`px-3.5 py-2 rounded-[10px] text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                category === sec.slug
+                  ? 'bg-[#3346D3] text-white shadow-sm'
+                  : 'bg-white text-[#55607A] hover:text-[#3346D3] border border-[#E7EAF3]'
+              }`}
+            >
+              {sec.labelAr} ({count})
+            </button>
+          );
+        })}
+        {extraCategories.map((cat) => {
+          const count = publicProducts.filter((p) => p.category === cat).length;
+          return (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => handleSelectCategory(cat)}
+              className={`px-3.5 py-2 rounded-[10px] text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                category === cat
+                  ? 'bg-[#3346D3] text-white shadow-sm'
+                  : 'bg-white text-[#55607A] hover:text-[#3346D3] border border-[#E7EAF3]'
+              }`}
+            >
+              {cat} ({count})
+            </button>
+          );
+        })}
       </div>
 
       {loading ? (
@@ -82,10 +146,22 @@ export function PublicCatalogPage() {
         </div>
       ) : filtered.length === 0 ? (
         <div className="ds-card p-14 text-center space-y-3">
-          <p className="text-base font-bold text-[#26324B]">لا توجد منتجات مطابقة حالياً</p>
+          <p className="text-base font-bold text-[#26324B]">لا توجد منتجات مطابقة في هذا القسم حالياً</p>
           <p className="text-sm text-[#7B849A]">
-            يمكنك إعادة تعيين البحث أو الانضمام كتاجر لإضافة منتجاتك.
+            يمكنك اختيار قسم آخر أو إعادة تعيين البحث لعرض جميع المنتجات المتاحة.
           </p>
+          {(category !== 'all' || search.trim() !== '') && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearch('');
+                handleSelectCategory('all');
+              }}
+              className="mt-2 px-5 py-2 text-xs ds-btn-secondary cursor-pointer"
+            >
+              عرض جميع المنتجات
+            </button>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">

@@ -5,6 +5,7 @@ import {
   LayoutDashboard,
   Package,
   Plus,
+  Search,
   ShoppingBag,
   Trash2,
   TrendingUp,
@@ -25,7 +26,12 @@ import {
 import {
   formatDateAr,
   formatEGP,
+  getExtraProductCategories,
+  getProductCategoryOptions,
+  getSectionBySlugOrCategory,
+  PLATFORM_SECTIONS,
   PRODUCT_CATEGORIES,
+  productMatchesSection,
   SHIPPING_MODE_LABELS,
 } from '../../platform/constants';
 import { deriveMerchantLedger, roundMoney } from '../../platform/ledger';
@@ -61,6 +67,8 @@ export function MerchantDashboardPage() {
   const [activeTab, setActiveTab] = useState('overview');
   const [editingProduct, setEditingProduct] = useState<MvProduct | null>(null);
   const [showProductForm, setShowProductForm] = useState(false);
+  const [productSearch, setProductSearch] = useState('');
+  const [productCategoryFilter, setProductCategoryFilter] = useState('all');
 
   // Product Form State (PRD §4 14 fields)
   const [nameAr, setNameAr] = useState('');
@@ -113,6 +121,25 @@ export function MerchantDashboardPage() {
     shipped: orders.filter((o) => o.status === 'Shipped' || o.status === 'Out for Delivery').length,
     delivered: orders.filter((o) => o.status === 'Delivered').length,
   }), [products, orders]);
+
+  const extraProductCategories = useMemo(
+    () => getExtraProductCategories(products.map((p) => p.category)),
+    [products]
+  );
+
+  const filteredProducts = useMemo(() => {
+    const q = productSearch.trim().toLowerCase();
+    return products.filter((p) => {
+      if (!productMatchesSection(p.category, productCategoryFilter)) return false;
+      if (!q) return true;
+      const sec = getSectionBySlugOrCategory(p.category);
+      return (
+        p.nameAr.toLowerCase().includes(q) ||
+        p.category.toLowerCase().includes(q) ||
+        (sec ? sec.labelAr.toLowerCase().includes(q) : false)
+      );
+    });
+  }, [products, productSearch, productCategoryFilter]);
 
   if (!user) {
     return (
@@ -318,7 +345,7 @@ export function MerchantDashboardPage() {
       {activeTab === 'products' && (
         <div className="space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <h2 className="text-xl font-bold text-[#26324B]">منتجاتي ({products.length})</h2>
+            <h2 className="text-xl font-bold text-[#26324B]">منتجاتي ({filteredProducts.length})</h2>
             <button
               type="button"
               disabled={!isApprovedMerchant && !isAdmin}
@@ -328,6 +355,39 @@ export function MerchantDashboardPage() {
               <Plus className="w-4 h-4" />
               <span>إضافة منتج جديد</span>
             </button>
+          </div>
+
+          <div className="flex flex-col sm:flex-row gap-3">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-[#3346D3] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                value={productSearch}
+                onChange={(e) => setProductSearch(e.target.value)}
+                placeholder="ابحث باسم المنتج أو القسم..."
+                className="w-full pr-9 pl-3 py-2 text-sm ds-input"
+              />
+            </div>
+            <select
+              value={productCategoryFilter}
+              onChange={(e) => setProductCategoryFilter(e.target.value)}
+              className="sm:w-56 px-3 py-2 text-sm ds-input"
+              aria-label="تصفية حسب القسم"
+            >
+              <option value="all">جميع الأقسام ({products.length})</option>
+              {PLATFORM_SECTIONS.map((sec) => {
+                const count = products.filter((p) => productMatchesSection(p.category, sec.slug)).length;
+                return (
+                  <option key={sec.slug} value={sec.slug}>
+                    {sec.labelAr} ({count})
+                  </option>
+                );
+              })}
+              {extraProductCategories.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat} ({products.filter((p) => p.category === cat).length})
+                </option>
+              ))}
+            </select>
           </div>
 
           <div className="ds-card overflow-x-auto">
@@ -343,10 +403,14 @@ export function MerchantDashboardPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F1F3FA]">
-                {products.length === 0 ? (
-                  <tr><td colSpan={6} className="py-10 text-center text-[#7B849A]">لم تقم بإضافة أي منتجات بعد.</td></tr>
+                {filteredProducts.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-10 text-center text-[#7B849A]">
+                      {products.length === 0 ? 'لم تقم بإضافة أي منتجات بعد.' : 'لا توجد منتجات مطابقة للبحث أو القسم المحدد.'}
+                    </td>
+                  </tr>
                 ) : (
-                  products.map((p) => (
+                  filteredProducts.map((p) => (
                     <tr key={p.id} className="hover:bg-[#FAFBFD]">
                       <td className="py-3.5 px-4">
                         <div className="flex items-center gap-3">
@@ -574,7 +638,7 @@ export function MerchantDashboardPage() {
               <label className="space-y-1">
                 <span className="text-[#26324B] font-medium">القسم *</span>
                 <select value={category} onChange={(e) => setCategory(e.target.value)} className="w-full px-3 py-2 ds-input">
-                  {PRODUCT_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                  {getProductCategoryOptions(editingProduct?.category).map((c) => <option key={c} value={c}>{c}</option>)}
                 </select>
               </label>
               <label className="space-y-1">

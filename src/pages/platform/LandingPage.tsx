@@ -1,8 +1,34 @@
 import React from 'react';
-import { ArrowLeft, CheckCircle2, Layers, ShieldCheck, Truck, Wallet } from 'lucide-react';
+import {
+  ArrowLeft,
+  BookOpen,
+  CheckCircle2,
+  Cpu,
+  Headphones,
+  Home,
+  Layers,
+  LayoutGrid,
+  ShieldCheck,
+  Shirt,
+  Smartphone,
+  Tag,
+  Truck,
+  Wallet,
+  type LucideIcon,
+} from 'lucide-react';
 import { MediaImage } from '../../components/platform/StatusLabel';
-import { BRAND_IMAGES, formatEGP } from '../../platform/constants';
+import { BRAND_IMAGES, formatEGP, PLATFORM_SECTIONS, productMatchesSection } from '../../platform/constants';
 import { usePlatform } from '../../platform/PlatformContext';
+
+const SECTION_ICONS: Record<string, LucideIcon> = {
+  electronics: Cpu,
+  'mobile-accessories': Smartphone,
+  'audio-smartwatches': Headphones,
+  'home-appliances': Home,
+  clothing: Shirt,
+  ebooks: BookOpen,
+  offers: Tag,
+};
 
 export function LandingPage() {
   const { publicProducts, navigate, isApprovedAffiliate, isAdmin } = usePlatform();
@@ -159,6 +185,79 @@ export function LandingPage() {
               </div>
             );
           })}
+        </div>
+      </section>
+
+      {/* Product Sections */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div className="space-y-2">
+            <p className="text-xs font-bold text-[#7657E8]">أقسام المنتجات</p>
+            <h2 className="text-2xl sm:text-3xl font-extrabold text-[#26324B]">تصفح حسب القسم</h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate('/products')}
+            className="inline-flex items-center gap-1.5 text-sm font-bold text-[#3346D3] hover:text-[#7657E8] transition-colors cursor-pointer"
+          >
+            <span>عرض جميع الأقسام</span>
+            <ArrowLeft className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {PLATFORM_SECTIONS.map((sec) => {
+            const Icon = SECTION_ICONS[sec.slug] || Layers;
+            const count = publicProducts.filter((p) => productMatchesSection(p.category, sec.slug)).length;
+            return (
+              <button
+                key={sec.slug}
+                type="button"
+                onClick={() => navigate(`/products?category=${sec.slug}`)}
+                className="ds-card-interactive p-5 text-start flex flex-col justify-between gap-4 cursor-pointer group"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <span className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${sec.accentBg} ${sec.accentText}`}>
+                    <Icon className="w-5 h-5" />
+                  </span>
+                  <span className="text-xs font-mono-num tabular-nums font-semibold text-[#7B849A]">
+                    {count} منتج
+                  </span>
+                </div>
+                <div className="space-y-1">
+                  <h3 className="text-base font-bold text-[#26324B] group-hover:text-[#3346D3] transition-colors">
+                    {sec.labelAr}
+                  </h3>
+                  <p className="text-xs text-[#55607A] leading-relaxed line-clamp-2">
+                    {sec.descriptionAr}
+                  </p>
+                </div>
+              </button>
+            );
+          })}
+
+          <button
+            type="button"
+            onClick={() => navigate('/products')}
+            className="ds-card-interactive p-5 text-start flex flex-col justify-between gap-4 cursor-pointer group border-[#3346D3]/25 bg-[#F7F8FF]"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <span className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0 bg-[#3346D3] text-white">
+                <LayoutGrid className="w-5 h-5" />
+              </span>
+              <span className="text-xs font-mono-num tabular-nums font-semibold text-[#3346D3]">
+                {publicProducts.length} منتج
+              </span>
+            </div>
+            <div className="space-y-1">
+              <h3 className="text-base font-bold text-[#20254A] group-hover:text-[#3346D3] transition-colors">
+                جميع المنتجات
+              </h3>
+              <p className="text-xs text-[#55607A] leading-relaxed">
+                استعرض الكتالوج الكامل لجميع الأقسام مع البحث والتصفية.
+              </p>
+            </div>
+          </button>
         </div>
       </section>
 

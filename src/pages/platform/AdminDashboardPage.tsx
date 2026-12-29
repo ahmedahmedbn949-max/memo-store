@@ -42,12 +42,17 @@ import {
   formatDateAr,
   formatDateTimeAr,
   formatEGP,
+  getExtraProductCategories,
+  getProductCategoryOptions,
+  getSectionBySlugOrCategory,
   ORDER_STATUS_LABELS,
   PAYMENT_METHOD_LABELS,
   PAYMENT_RECORD_STATUS_LABELS,
   PAYOUT_METHOD_LABELS,
+  PLATFORM_SECTIONS,
   PRODUCT_CATEGORIES,
   PRODUCT_STATUS_LABELS,
+  productMatchesSection,
   SHIPPING_MODE_LABELS,
   WITHDRAWAL_STATUS_LABELS,
 } from '../../platform/constants';
@@ -118,6 +123,7 @@ export function AdminDashboardPage() {
   const [merFilter, setMerFilter] = useState<'all' | ApprovalStatus>('all');
   const [merSearch, setMerSearch] = useState('');
   const [prodFilter, setProdFilter] = useState<'all' | ProductStatus>('all');
+  const [prodCategoryFilter, setProdCategoryFilter] = useState('all');
   const [prodSearch, setProdSearch] = useState('');
   const [orderStatusFilter, setOrderStatusFilter] = useState<'all' | OrderStatus>('all');
   const [orderMerchantFilter, setOrderMerchantFilter] = useState('all');
@@ -189,15 +195,23 @@ export function AdminDashboardPage() {
     });
   }, [merchants, merFilter, merSearch]);
 
+  const extraProductCategories = useMemo(
+    () => getExtraProductCategories(products.map((p) => p.category)),
+    [products]
+  );
+
   const filteredProducts = useMemo(() => {
     const q = prodSearch.trim().toLowerCase();
     const list = products.filter((p) => {
       if (prodFilter !== 'all' && p.status !== prodFilter) return false;
+      if (!productMatchesSection(p.category, prodCategoryFilter)) return false;
       if (!q) return true;
+      const sec = getSectionBySlugOrCategory(p.category);
       return (
         p.nameAr.toLowerCase().includes(q) ||
         p.merchantName.toLowerCase().includes(q) ||
-        p.category.toLowerCase().includes(q)
+        p.category.toLowerCase().includes(q) ||
+        (sec ? sec.labelAr.toLowerCase().includes(q) : false)
       );
     });
     return [...list].sort((a, b) => {
@@ -205,7 +219,7 @@ export function AdminDashboardPage() {
       if (b.status === 'pending_review' && a.status !== 'pending_review') return 1;
       return (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0);
     });
-  }, [products, prodFilter, prodSearch]);
+  }, [products, prodFilter, prodCategoryFilter, prodSearch]);
 
   const filteredOrders = useMemo(() => {
     const q = orderSearch.trim().toLowerCase();
@@ -905,9 +919,32 @@ export function AdminDashboardPage() {
                 </button>
               ))}
             </div>
-            <div className="relative w-full md:w-72">
-              <Search className="w-4 h-4 text-[#3346D3] absolute right-3 top-1/2 -translate-y-1/2" />
-              <input value={prodSearch} onChange={(e) => setProdSearch(e.target.value)} placeholder="بحث بالمنتج أو التاجر..." className={`${inputCls} pr-9`} />
+            <div className="flex flex-col sm:flex-row gap-2 w-full md:w-auto">
+              <select
+                value={prodCategoryFilter}
+                onChange={(e) => setProdCategoryFilter(e.target.value)}
+                className={`${inputCls} sm:w-52`}
+                aria-label="تصفية المنتجات حسب القسم"
+              >
+                <option value="all">جميع الأقسام</option>
+                {PLATFORM_SECTIONS.map((sec) => {
+                  const count = products.filter((p) => productMatchesSection(p.category, sec.slug)).length;
+                  return (
+                    <option key={sec.slug} value={sec.slug}>
+                      {sec.labelAr} ({count})
+                    </option>
+                  );
+                })}
+                {extraProductCategories.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat} ({products.filter((p) => p.category === cat).length})
+                  </option>
+                ))}
+              </select>
+              <div className="relative w-full sm:w-64">
+                <Search className="w-4 h-4 text-[#3346D3] absolute right-3 top-1/2 -translate-y-1/2" />
+                <input value={prodSearch} onChange={(e) => setProdSearch(e.target.value)} placeholder="بحث بالمنتج أو القسم أو التاجر..." className={`${inputCls} pr-9`} />
+              </div>
             </div>
           </div>
 
@@ -1793,7 +1830,7 @@ function AdminProductModal({
           <label className="space-y-1 text-xs">
             <span className="text-[#26324B] font-medium">التصنيف</span>
             <select value={category} onChange={(e) => setCategory(e.target.value)} className={inputCls}>
-              {PRODUCT_CATEGORIES.map((c) => (
+              {getProductCategoryOptions(product?.category).map((c) => (
                 <option key={c} value={c}>{c}</option>
               ))}
             </select>

@@ -28,8 +28,12 @@ import {
   EGYPT_GOVERNORATES,
   formatDateAr,
   formatEGP,
+  getExtraProductCategories,
+  getSectionBySlugOrCategory,
   PAYMENT_METHOD_LABELS,
   PAYOUT_METHOD_LABELS,
+  PLATFORM_SECTIONS,
+  productMatchesSection,
   SHIPPING_MODE_LABELS,
 } from '../../platform/constants';
 import { deriveAffiliateLedger } from '../../platform/ledger';
@@ -67,6 +71,7 @@ export function AffiliateDashboardPage() {
   const [activeTab, setActiveTab] = useState(initialTab);
   const [selectedProductId, setSelectedProductId] = useState(initialProductId);
   const [productSearch, setProductSearch] = useState('');
+  const [productCategory, setProductCategory] = useState('all');
   const [mediaModalProduct, setMediaModalProduct] = useState<MvProduct | null>(null);
 
   // Order form state
@@ -113,16 +118,24 @@ export function AffiliateDashboardPage() {
   }, [orders]);
 
   const selectedProduct = publicProducts.find((p) => p.id === selectedProductId) || publicProducts[0] || null;
+  const extraCategories = useMemo(
+    () => getExtraProductCategories(publicProducts.map((p) => p.category)),
+    [publicProducts]
+  );
   const filteredProducts = useMemo(() => {
     const q = productSearch.trim().toLowerCase();
-    return publicProducts.filter((p) =>
-      !q
-        ? true
-        : p.nameAr.toLowerCase().includes(q) ||
-          p.category.toLowerCase().includes(q) ||
-          p.merchantName.toLowerCase().includes(q)
-    );
-  }, [publicProducts, productSearch]);
+    return publicProducts.filter((p) => {
+      if (!productMatchesSection(p.category, productCategory)) return false;
+      if (!q) return true;
+      const sec = getSectionBySlugOrCategory(p.category);
+      return (
+        p.nameAr.toLowerCase().includes(q) ||
+        p.category.toLowerCase().includes(q) ||
+        p.merchantName.toLowerCase().includes(q) ||
+        (sec ? sec.labelAr.toLowerCase().includes(q) : false)
+      );
+    });
+  }, [publicProducts, productSearch, productCategory]);
 
   if (!user) {
     return (
@@ -340,10 +353,58 @@ export function AffiliateDashboardPage() {
               <input
                 value={productSearch}
                 onChange={(e) => setProductSearch(e.target.value)}
-                placeholder="ابحث باسم المنتج..."
+                placeholder="ابحث باسم المنتج أو القسم..."
                 className="w-full pr-9 pl-3 py-2 text-sm ds-input"
               />
             </div>
+          </div>
+
+          <div className="flex items-center gap-2 overflow-x-auto pb-1">
+            <button
+              type="button"
+              onClick={() => setProductCategory('all')}
+              className={`px-3.5 py-2 rounded-[10px] text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                productCategory === 'all'
+                  ? 'bg-[#3346D3] text-white shadow-sm'
+                  : 'bg-white text-[#55607A] hover:text-[#3346D3] border border-[#E7EAF3]'
+              }`}
+            >
+              جميع المنتجات ({publicProducts.length})
+            </button>
+            {PLATFORM_SECTIONS.map((sec) => {
+              const count = publicProducts.filter((p) => productMatchesSection(p.category, sec.slug)).length;
+              return (
+                <button
+                  key={sec.slug}
+                  type="button"
+                  onClick={() => setProductCategory(sec.slug)}
+                  className={`px-3.5 py-2 rounded-[10px] text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                    productCategory === sec.slug
+                      ? 'bg-[#3346D3] text-white shadow-sm'
+                      : 'bg-white text-[#55607A] hover:text-[#3346D3] border border-[#E7EAF3]'
+                  }`}
+                >
+                  {sec.labelAr} ({count})
+                </button>
+              );
+            })}
+            {extraCategories.map((cat) => {
+              const count = publicProducts.filter((p) => p.category === cat).length;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setProductCategory(cat)}
+                  className={`px-3.5 py-2 rounded-[10px] text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                    productCategory === cat
+                      ? 'bg-[#3346D3] text-white shadow-sm'
+                      : 'bg-white text-[#55607A] hover:text-[#3346D3] border border-[#E7EAF3]'
+                  }`}
+                >
+                  {cat} ({count})
+                </button>
+              );
+            })}
           </div>
 
           {filteredProducts.length === 0 ? (

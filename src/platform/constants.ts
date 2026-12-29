@@ -62,17 +62,129 @@ export const EGYPT_GOVERNORATES = [
   'جنوب سيناء',
 ];
 
+export interface PlatformSection {
+  slug: string;
+  labelAr: string;
+  descriptionAr: string;
+  matchCategories: string[];
+  accentBg: string;
+  accentText: string;
+}
+
+export const PLATFORM_SECTIONS: PlatformSection[] = [
+  {
+    slug: 'electronics',
+    labelAr: 'الإلكترونيات',
+    descriptionAr: 'أجهزة ذكية، مستلزمات تقنية، وملحقات المكتب والمنزل.',
+    matchCategories: ['الإلكترونيات', 'إلكترونيات وأجهزة ذكية'],
+    accentBg: 'bg-[#EEF0FD]',
+    accentText: 'text-[#3346D3]',
+  },
+  {
+    slug: 'mobile-accessories',
+    labelAr: 'إكسسوارات الموبايل',
+    descriptionAr: 'شواحن سريعة، كابلات متينة، حوامل، وباور بانك للهواتف.',
+    matchCategories: ['إكسسوارات الموبايل'],
+    accentBg: 'bg-[#E9FAFC]',
+    accentText: 'text-[#0E8FA3]',
+  },
+  {
+    slug: 'audio-smartwatches',
+    labelAr: 'السماعات والساعات الذكية',
+    descriptionAr: 'ساعات ذكية، سماعات لاسلكية عازلة للضوضاء، ومكبرات صوت.',
+    matchCategories: ['السماعات والساعات الذكية'],
+    accentBg: 'bg-[#F2EEFD]',
+    accentText: 'text-[#7657E8]',
+  },
+  {
+    slug: 'home-appliances',
+    labelAr: 'الأجهزة المنزلية',
+    descriptionAr: 'أجهزة منزلية صغيرة، أدوات المطبخ، ومستلزمات عملية للمنزل.',
+    matchCategories: ['الأجهزة المنزلية', 'الأجهزة المنزلية والمطبخ'],
+    accentBg: 'bg-[#EFF6FF]',
+    accentText: 'text-[#2563EB]',
+  },
+  {
+    slug: 'clothing',
+    labelAr: 'الملابس',
+    descriptionAr: 'ملابس رجالي وحريمي وأطفال وأحذية وحقائب وإكسسوارات عصرية.',
+    matchCategories: ['الملابس', 'الملابس والأزياء', 'الأحذية والحقائب'],
+    accentBg: 'bg-[#EEF0FD]',
+    accentText: 'text-[#3346D3]',
+  },
+  {
+    slug: 'ebooks',
+    labelAr: 'الكتب الإلكترونية',
+    descriptionAr: 'كتب رقمية وأدلة تعليمية ومحتوى معرفي قابل للتحميل المباشر.',
+    matchCategories: ['الكتب الإلكترونية'],
+    accentBg: 'bg-[#F2EEFD]',
+    accentText: 'text-[#7657E8]',
+  },
+  {
+    slug: 'offers',
+    labelAr: 'العروض والخصومات',
+    descriptionAr: 'باقات وعروض ترويجية وخصومات مميزة جاهزة للتسويق السريع.',
+    matchCategories: ['العروض والخصومات'],
+    accentBg: 'bg-[#E8F7F0]',
+    accentText: 'text-[#16A36A]',
+  },
+];
+
 export const PRODUCT_CATEGORIES = [
-  'إلكترونيات وأجهزة ذكية',
+  'الإلكترونيات',
   'إكسسوارات الموبايل',
   'السماعات والساعات الذكية',
-  'الأجهزة المنزلية والمطبخ',
-  'الملابس والأزياء',
+  'الأجهزة المنزلية',
+  'الملابس',
+  'الكتب الإلكترونية',
+  'العروض والخصومات',
   'العناية الشخصية والتجميل',
   'مستلزمات السيارات',
   'الأحذية والحقائب',
   'منتجات أخرى',
 ];
+
+export function getSectionBySlugOrCategory(value: string | undefined | null): PlatformSection | undefined {
+  const clean = (value || '').trim();
+  if (!clean || clean === 'all') return undefined;
+  return PLATFORM_SECTIONS.find(
+    (s) => s.slug === clean || s.labelAr === clean || s.matchCategories.includes(clean)
+  );
+}
+
+export function productMatchesSection(
+  productCategory: string | undefined | null,
+  sectionSlugOrCategory: string | undefined | null
+): boolean {
+  const filter = (sectionSlugOrCategory || '').trim();
+  if (!filter || filter === 'all') return true;
+  const prodCat = (productCategory || '').trim();
+  const section = getSectionBySlugOrCategory(filter);
+  if (section) {
+    return section.matchCategories.includes(prodCat);
+  }
+  return prodCat === filter;
+}
+
+export function getProductCategoryOptions(currentCategory?: string | null): string[] {
+  const clean = (currentCategory || '').trim();
+  if (clean && !PRODUCT_CATEGORIES.includes(clean)) {
+    return [clean, ...PRODUCT_CATEGORIES];
+  }
+  return PRODUCT_CATEGORIES;
+}
+
+export function getExtraProductCategories(categories: Array<string | undefined | null>): string[] {
+  const extras = new Set<string>();
+  for (const raw of categories) {
+    const clean = (raw || '').trim();
+    if (!clean) continue;
+    if (!getSectionBySlugOrCategory(clean)) {
+      extras.add(clean);
+    }
+  }
+  return Array.from(extras);
+}
 
 export const ALL_ORDER_STATUSES: OrderStatus[] = [
   'New',
