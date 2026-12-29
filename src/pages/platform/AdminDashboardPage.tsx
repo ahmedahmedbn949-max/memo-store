@@ -22,6 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import { AdminAnalyticsCharts } from '../../components/platform/AdminCharts';
+import { AdminReferralSupportPanel } from '../../components/platform/AffiliateSections';
 import { AdminStorefrontSection } from '../../components/platform/AdminStorefrontSection';
 import { BrandLogoMark } from '../../components/platform/BrandLogo';
 import { DashboardLayout, KpiBlock, type DashboardNavItem } from '../../components/platform/DashboardLayout';
@@ -1405,6 +1406,11 @@ export function AdminDashboardPage() {
             adminUid={user.uid}
             adminEmail={user.email || ''}
             onSaved={() => showToast('تم حفظ إعدادات المنصة بنجاح', 'success')}
+          />
+
+          <AdminReferralSupportPanel
+            adminUid={user.uid}
+            adminEmail={user.email || ''}
           />
 
           <section className="space-y-4">

@@ -1,6 +1,7 @@
 import React from 'react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PlatformToastContainer, PublicFooter, PublicHeader } from './components/platform/PublicShell';
+import { AffiliateLinkRedirectPage } from './components/platform/AffiliateSections';
 import { AdminDashboardPage } from './pages/platform/AdminDashboardPage';
 import { AffiliateDashboardPage } from './pages/platform/AffiliateDashboardPage';
 import { JoinAffiliatePage, JoinMerchantPage, LoginPage, RegisterPage } from './pages/platform/AuthOnboardingPages';
@@ -42,6 +43,9 @@ function AppRouter() {
   } else if (basePath.startsWith('/product/')) {
     const productId = decodeURIComponent(basePath.slice('/product/'.length));
     content = <PublicProductDetailPage productId={productId} />;
+  } else if (basePath.startsWith('/p/')) {
+    const linkId = decodeURIComponent(basePath.slice('/p/'.length));
+    content = <AffiliateLinkRedirectPage linkId={linkId} />;
   } else if (basePath === '/join-merchant') {
     content = <JoinMerchantPage />;
   } else if (basePath === '/join-affiliate') {

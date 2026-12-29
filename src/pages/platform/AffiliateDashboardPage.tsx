@@ -1,20 +1,33 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Bell,
+  Bookmark,
+  BookmarkCheck,
   CheckCircle2,
   Clock,
+  Compass,
   Copy,
   Download,
   ExternalLink,
+  Gift,
   LayoutDashboard,
+  LifeBuoy,
+  Link2,
+  MousePointerClick,
   Package,
+  Percent,
   PlusCircle,
   Search,
+  Settings,
+  Share2,
   ShoppingBag,
+  Store,
   TrendingUp,
-  User,
   Wallet,
   XCircle,
 } from 'lucide-react';
+import { AffiliatePerformanceCharts } from '../../components/platform/AffiliateCharts';
+import { AffiliateReferralsSection, AffiliateSupportSection } from '../../components/platform/AffiliateSections';
 import { BrandLogoMark } from '../../components/platform/BrandLogo';
 import { DashboardLayout, KpiBlock } from '../../components/platform/DashboardLayout';
 import {
@@ -25,25 +38,67 @@ import {
   WithdrawalStatusLabel,
 } from '../../components/platform/StatusLabel';
 import {
+  COMMISSION_STATUS_LABELS,
+  downloadCsvReport,
   EGYPT_GOVERNORATES,
   formatDateAr,
+  formatDateTimeAr,
   formatEGP,
   getExtraProductCategories,
   getSectionBySlugOrCategory,
+  ORDER_STATUS_LABELS,
   PAYMENT_METHOD_LABELS,
   PAYOUT_METHOD_LABELS,
   PLATFORM_SECTIONS,
   productMatchesSection,
   SHIPPING_MODE_LABELS,
+  WITHDRAWAL_STATUS_LABELS,
 } from '../../platform/constants';
 import { deriveAffiliateLedger } from '../../platform/ledger';
 import {
   createAffiliateOrderAtomic,
+  createOrGetAffiliateLink,
+  markAllNotificationsRead,
+  markPlatformNotificationRead,
   submitAffiliateApplication,
   submitAffiliateWithdrawalAtomic,
+  toggleAffiliateSavedProduct,
 } from '../../platform/operations';
 import { usePlatform } from '../../platform/PlatformContext';
-import type { MvProduct, PaymentMethod, PayoutMethod } from '../../platform/types';
+import type { CommissionStatus, MvProduct, OrderStatus, PaymentMethod, PayoutMethod } from '../../platform/types';
+
+type AffiliateTab =
+  | 'overview'
+  | 'products'
+  | 'saved'
+  | 'explore'
+  | 'orders'
+  | 'sales'
+  | 'wallet'
+  | 'referrals'
+  | 'notifications'
+  | 'profile'
+  | 'support'
+  | 'new-order';
+
+function normalizeInitialTab(raw: string | null): AffiliateTab {
+  if (raw === 'earnings') return 'wallet';
+  const valid: AffiliateTab[] = [
+    'overview',
+    'products',
+    'saved',
+    'explore',
+    'orders',
+    'sales',
+    'wallet',
+    'referrals',
+    'notifications',
+    'profile',
+    'support',
+    'new-order',
+  ];
+  return valid.includes(raw as AffiliateTab) ? (raw as AffiliateTab) : 'overview';
+}
 
 export function AffiliateDashboardPage() {
   const {
@@ -56,7 +111,13 @@ export function AffiliateDashboardPage() {
     orders,
     commissions,
     withdrawals,
+    notifications,
+    savedProducts,
+    affiliateLinks,
+    referrals,
+    supportTickets,
     platformConfig,
+    referralConfig,
     currentPath,
     signInWithGoogle,
     authBusy,
@@ -65,14 +126,25 @@ export function AffiliateDashboardPage() {
   } = usePlatform();
 
   const urlParams = new URLSearchParams(currentPath.split('?')[1] || '');
-  const initialTab = urlParams.get('tab') || 'overview';
+  const initialTab = normalizeInitialTab(urlParams.get('tab'));
   const initialProductId = urlParams.get('productId') || '';
 
-  const [activeTab, setActiveTab] = useState(initialTab);
+  const [activeTab, setActiveTab] = useState<AffiliateTab>(initialTab);
   const [selectedProductId, setSelectedProductId] = useState(initialProductId);
   const [productSearch, setProductSearch] = useState('');
   const [productCategory, setProductCategory] = useState('all');
+  const [selectedMerchantFilter, setSelectedMerchantFilter] = useState('all');
   const [mediaModalProduct, setMediaModalProduct] = useState<MvProduct | null>(null);
+  const [linkBusyId, setLinkBusyId] = useState<string | null>(null);
+  const [saveBusyId, setSaveBusyId] = useState<string | null>(null);
+
+  // Orders & sales filter state
+  const [ordersSearch, setOrdersSearch] = useState('');
+  const [ordersStatusFilter, setOrdersStatusFilter] = useState<'all' | OrderStatus>('all');
+  const [salesSearch, setSalesSearch] = useState('');
+  const [salesOrderStatus, setSalesOrderStatus] = useState<'all' | OrderStatus>('all');
+  const [salesCommissionStatus, setSalesCommissionStatus] = useState<'all' | CommissionStatus>('all');
+  const [notifFilter, setNotifFilter] = useState<'all' | 'unread'>('all');
 
   // Order form state
   const [orderQty, setOrderQty] = useState(1);
@@ -100,31 +172,114 @@ export function AffiliateDashboardPage() {
   const [pPayoutDetails, setPPayoutDetails] = useState(affiliateProfile?.payoutDetails || '');
   const [savingProfile, setSavingProfile] = useState(false);
 
+  useEffect(() => {
+    if (!affiliateProfile) return;
+    setWMethod(affiliateProfile.payoutMethod || 'mobile_wallet');
+    setWBeneficiary((prev) => prev || affiliateProfile.fullName || '');
+    setWDetails((prev) => prev || affiliateProfile.payoutDetails || '');
+    setPPhone(affiliateProfile.phone || '');
+    setPChannels(affiliateProfile.marketingChannels || '');
+    setPGov(affiliateProfile.governorate || 'القاهرة');
+    setPPayoutMethod(affiliateProfile.payoutMethod || 'mobile_wallet');
+    setPPayoutDetails(affiliateProfile.payoutDetails || '');
+  }, [affiliateProfile]);
+
   const ledger = useMemo(() => deriveAffiliateLedger(commissions, withdrawals), [commissions, withdrawals]);
 
-  const orderStats = useMemo(() => {
-    return {
-      total: orders.length,
-      newCount: orders.filter((o) => o.status === 'New' || o.status === 'Pending Confirmation').length,
-      inProgress: orders.filter((o) =>
-        ['Confirmed', 'Processing', 'Shipped', 'Out for Delivery'].includes(o.status)
-      ).length,
-      delivered: orders.filter((o) => o.status === 'Delivered').length,
-      cancelled: orders.filter((o) => o.status === 'Cancelled' || o.status === 'Returned').length,
-      totalSales: orders
-        .filter((o) => o.status !== 'Cancelled' && o.status !== 'Returned')
-        .reduce((s, o) => s + (o.subtotal || 0), 0),
-    };
+  const savedProductIds = useMemo(() => new Set(savedProducts.map((s) => s.productId)), [savedProducts]);
+  const savedProductList = useMemo(
+    () => publicProducts.filter((p) => savedProductIds.has(p.id)),
+    [publicProducts, savedProductIds]
+  );
+
+  const linkByProductId = useMemo(() => {
+    const map = new Map<string, (typeof affiliateLinks)[number]>();
+    for (const l of affiliateLinks) {
+      map.set(l.productId, l);
+    }
+    return map;
+  }, [affiliateLinks]);
+
+  const ordersCountByProductId = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const o of orders) {
+      if (o.status === 'Cancelled' || o.status === 'Returned') continue;
+      map.set(o.productId, (map.get(o.productId) || 0) + 1);
+    }
+    return map;
   }, [orders]);
+
+  const totalClicks = useMemo(
+    () => affiliateLinks.reduce((sum, l) => sum + (l.clicksCount || 0), 0),
+    [affiliateLinks]
+  );
+
+  const orderStats = useMemo(() => {
+    const total = orders.length;
+    const underReview = orders.filter((o) =>
+      ['New', 'Pending Confirmation', 'Confirmed', 'Processing', 'Shipped', 'Out for Delivery'].includes(o.status)
+    ).length;
+    const delivered = orders.filter((o) => o.status === 'Delivered').length;
+    const cancelled = orders.filter((o) => o.status === 'Cancelled' || o.status === 'Returned').length;
+    const totalSales = orders
+      .filter((o) => o.status !== 'Cancelled' && o.status !== 'Returned')
+      .reduce((s, o) => s + (o.subtotal || 0), 0);
+    const totalCommissionsEarned = commissions
+      .filter((c) => c.status !== 'rejected')
+      .reduce((s, c) => s + (c.amount || 0), 0);
+    const conversionRate = totalClicks > 0 ? ((total / totalClicks) * 100).toFixed(1) : '0.0';
+
+    return {
+      total,
+      underReview,
+      delivered,
+      cancelled,
+      totalSales,
+      totalCommissionsEarned,
+      conversionRate,
+    };
+  }, [orders, commissions, totalClicks]);
+
+  const merchantShowcases = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        merchantId: string;
+        merchantName: string;
+        productsCount: number;
+        maxCommission: number;
+        categories: Set<string>;
+        sampleImage?: string;
+      }
+    >();
+    for (const p of publicProducts) {
+      const existing = map.get(p.merchantId) || {
+        merchantId: p.merchantId,
+        merchantName: p.merchantName,
+        productsCount: 0,
+        maxCommission: 0,
+        categories: new Set<string>(),
+        sampleImage: p.imageUrl,
+      };
+      existing.productsCount += 1;
+      existing.maxCommission = Math.max(existing.maxCommission, p.affiliateCommission || 0);
+      if (p.category) existing.categories.add(p.category);
+      if (!existing.sampleImage && p.imageUrl) existing.sampleImage = p.imageUrl;
+      map.set(p.merchantId, existing);
+    }
+    return Array.from(map.values()).sort((a, b) => b.productsCount - a.productsCount);
+  }, [publicProducts]);
 
   const selectedProduct = publicProducts.find((p) => p.id === selectedProductId) || publicProducts[0] || null;
   const extraCategories = useMemo(
     () => getExtraProductCategories(publicProducts.map((p) => p.category)),
     [publicProducts]
   );
+
   const filteredProducts = useMemo(() => {
     const q = productSearch.trim().toLowerCase();
     return publicProducts.filter((p) => {
+      if (selectedMerchantFilter !== 'all' && p.merchantId !== selectedMerchantFilter) return false;
       if (!productMatchesSection(p.category, productCategory)) return false;
       if (!q) return true;
       const sec = getSectionBySlugOrCategory(p.category);
@@ -135,7 +290,84 @@ export function AffiliateDashboardPage() {
         (sec ? sec.labelAr.toLowerCase().includes(q) : false)
       );
     });
-  }, [publicProducts, productSearch, productCategory]);
+  }, [publicProducts, productSearch, productCategory, selectedMerchantFilter]);
+
+  const filteredOrders = useMemo(() => {
+    const q = ordersSearch.trim().toLowerCase();
+    return orders.filter((o) => {
+      if (ordersStatusFilter !== 'all' && o.status !== ordersStatusFilter) return false;
+      if (!q) return true;
+      return (
+        o.orderNumber.toLowerCase().includes(q) ||
+        o.productName.toLowerCase().includes(q) ||
+        o.customerName.toLowerCase().includes(q) ||
+        o.merchantName.toLowerCase().includes(q)
+      );
+    });
+  }, [orders, ordersSearch, ordersStatusFilter]);
+
+  const salesRows = useMemo(() => {
+    const q = salesSearch.trim().toLowerCase();
+    return orders
+      .map((o) => ({
+        order: o,
+        commission: commissions.find((c) => c.orderId === o.id) || null,
+      }))
+      .filter(({ order, commission }) => {
+        if (salesOrderStatus !== 'all' && order.status !== salesOrderStatus) return false;
+        if (salesCommissionStatus !== 'all' && commission?.status !== salesCommissionStatus) return false;
+        if (!q) return true;
+        return (
+          order.orderNumber.toLowerCase().includes(q) ||
+          order.productName.toLowerCase().includes(q) ||
+          order.merchantName.toLowerCase().includes(q)
+        );
+      });
+  }, [orders, commissions, salesSearch, salesOrderStatus, salesCommissionStatus]);
+
+  const walletTransactions = useMemo(() => {
+    const items: Array<{
+      id: string;
+      kind: 'commission' | 'withdrawal';
+      title: string;
+      amount: number;
+      statusLabel: string;
+      dateMs: number;
+      dateText: string;
+      note: string;
+    }> = [];
+    for (const c of commissions) {
+      items.push({
+        id: `c-${c.id}`,
+        kind: 'commission',
+        title: `عمولة طلب #${c.orderNumber}`,
+        amount: c.amount,
+        statusLabel: COMMISSION_STATUS_LABELS[c.status] || c.status,
+        dateMs: c.createdAt?.toMillis?.() || 0,
+        dateText: formatDateTimeAr(c.createdAt),
+        note: c.reason || '',
+      });
+    }
+    for (const w of withdrawals) {
+      items.push({
+        id: `w-${w.id}`,
+        kind: 'withdrawal',
+        title: `طلب سحب (${PAYOUT_METHOD_LABELS[w.method]})`,
+        amount: -w.amount,
+        statusLabel: WITHDRAWAL_STATUS_LABELS[w.status] || w.status,
+        dateMs: w.createdAt?.toMillis?.() || 0,
+        dateText: formatDateTimeAr(w.createdAt),
+        note: w.transferReference || w.adminNote || w.accountDetails || '',
+      });
+    }
+    return items.sort((a, b) => b.dateMs - a.dateMs);
+  }, [commissions, withdrawals]);
+
+  const unreadNotifsCount = useMemo(() => notifications.filter((n) => !n.isRead).length, [notifications]);
+  const visibleNotifications = useMemo(
+    () => (notifFilter === 'unread' ? notifications.filter((n) => !n.isRead) : notifications),
+    [notifications, notifFilter]
+  );
 
   if (!user) {
     return (
@@ -177,6 +409,71 @@ export function AffiliateDashboardPage() {
   }
 
   const canCreateOrder = isApprovedAffiliate || isAdmin;
+
+  const copyText = (txt: string, label: string) => {
+    navigator.clipboard?.writeText(txt);
+    showToast(`تم نسخ ${label}`, 'success');
+  };
+
+  const handleToggleSave = async (product: MvProduct) => {
+    if (!user) return;
+    setSaveBusyId(product.id);
+    const isSaved = savedProductIds.has(product.id);
+    try {
+      await toggleAffiliateSavedProduct({
+        affiliateUid: user.uid,
+        productId: product.id,
+        save: !isSaved,
+      });
+      showToast(isSaved ? 'تمت إزالة المنتج من المحفوظات' : 'تم حفظ المنتج في قائمتك', 'success');
+    } catch {
+      showToast('تعذر تحديث المحفوظات', 'error');
+    } finally {
+      setSaveBusyId(null);
+    }
+  };
+
+  const handleGenerateAndCopyLink = async (product: MvProduct) => {
+    if (!canCreateOrder) {
+      showToast('تُفعّل روابط التسويق بعد اعتماد حسابك من الإدارة.', 'error');
+      return;
+    }
+    setLinkBusyId(product.id);
+    try {
+      const link = await createOrGetAffiliateLink({ affiliateUid: user.uid, product });
+      const url = `${window.location.origin}/p/${link.id}`;
+      copyText(url, 'الرابط التسويقي');
+    } catch {
+      showToast('تعذر إنشاء الرابط التسويقي', 'error');
+    } finally {
+      setLinkBusyId(null);
+    }
+  };
+
+  const handleShareLink = async (product: MvProduct) => {
+    if (!canCreateOrder) {
+      showToast('تُفعّل روابط التسويق بعد اعتماد حسابك من الإدارة.', 'error');
+      return;
+    }
+    setLinkBusyId(product.id);
+    try {
+      const link = await createOrGetAffiliateLink({ affiliateUid: user.uid, product });
+      const url = `${window.location.origin}/p/${link.id}`;
+      if (navigator.share) {
+        await navigator.share({
+          title: product.nameAr,
+          text: `${product.nameAr} — ${formatEGP(product.salePrice)}`,
+          url,
+        });
+      } else {
+        copyText(url, 'الرابط التسويقي');
+      }
+    } catch {
+      // ignore cancelled share
+    } finally {
+      setLinkBusyId(null);
+    }
+  };
 
   const handleCreateOrder = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -273,27 +570,186 @@ export function AffiliateDashboardPage() {
     }
   };
 
-  const copyText = (txt: string, label: string) => {
-    navigator.clipboard?.writeText(txt);
-    showToast(`تم نسخ ${label}`, 'success');
+  const handleExportSales = () => {
+    const headers = [
+      'رقم الطلب',
+      'اسم المنتج',
+      'اسم التاجر',
+      'تاريخ الطلب',
+      'قيمة الطلب',
+      'عمولة المسوق',
+      'حالة الطلب',
+      'حالة العمولة',
+    ];
+    const rows = salesRows.map(({ order, commission }) => [
+      order.orderNumber,
+      order.productName,
+      order.merchantName,
+      formatDateAr(order.createdAt),
+      order.totalAmount,
+      order.totalAffiliateCommission,
+      ORDER_STATUS_LABELS[order.status] || order.status,
+      commission ? COMMISSION_STATUS_LABELS[commission.status] || commission.status : '—',
+    ]);
+    downloadCsvReport(`memostore-affiliate-sales-${new Date().toISOString().slice(0, 10)}.csv`, headers, rows);
+    showToast('تم تصدير تقرير المبيعات والأرباح', 'success');
   };
 
+  // Exact 11 items + pinned "تسجيل الخروج" in DashboardLayout = 12 sidebar items
   const navItems = [
-    { key: 'overview', label: 'الرئيسية', icon: LayoutDashboard },
-    { key: 'products', label: 'المنتجات المعتمدة', icon: Package },
-    { key: 'new-order', label: 'تسجيل طلب جديد', icon: PlusCircle },
-    { key: 'orders', label: 'طلباتي', icon: ShoppingBag, badgeCount: orderStats.total },
-    { key: 'earnings', label: 'الأرباح والسحب', icon: Wallet },
-    { key: 'profile', label: 'بيانات الحساب', icon: User },
+    { key: 'overview', label: 'لوحة التحكم', icon: LayoutDashboard },
+    { key: 'products', label: 'المنتجات', icon: Package },
+    { key: 'saved', label: 'المحفوظات', icon: Bookmark, badgeCount: savedProductList.length || undefined },
+    { key: 'explore', label: 'استعراض المنتجات والتجار', icon: Compass },
+    { key: 'orders', label: 'طلباتي', icon: ShoppingBag, badgeCount: orderStats.total || undefined },
+    { key: 'sales', label: 'المبيعات والأرباح', icon: TrendingUp },
+    { key: 'wallet', label: 'المحفظة والسحب', icon: Wallet },
+    { key: 'referrals', label: 'رابط الدعوة والإحالات', icon: Gift },
+    { key: 'notifications', label: 'الإشعارات', icon: Bell, badgeCount: unreadNotifsCount || undefined },
+    { key: 'profile', label: 'الإعدادات', icon: Settings },
+    { key: 'support', label: 'التواصل مع الدعم', icon: LifeBuoy },
   ];
+
+  const renderProductCard = (p: MvProduct) => {
+    const isSaved = savedProductIds.has(p.id);
+    const link = linkByProductId.get(p.id);
+    const productOrders = ordersCountByProductId.get(p.id) || 0;
+    return (
+      <div key={p.id} className="ds-card-interactive overflow-hidden flex flex-col">
+        <div className="aspect-[4/3] w-full bg-[#F1F3FA] relative overflow-hidden">
+          <MediaImage src={p.imageUrl} alt={p.nameAr} fallbackTitle={p.nameAr} className="w-full h-full object-cover" />
+          <button
+            type="button"
+            disabled={saveBusyId === p.id}
+            onClick={() => handleToggleSave(p)}
+            aria-label={isSaved ? 'إزالة من المحفوظات' : 'حفظ المنتج'}
+            className={`absolute top-3 left-3 w-9 h-9 rounded-xl flex items-center justify-center shadow-sm border cursor-pointer transition-colors ${
+              isSaved
+                ? 'bg-[#3346D3] text-white border-[#3346D3]'
+                : 'bg-white/95 text-[#55607A] border-[#E7EAF3] hover:text-[#3346D3]'
+            }`}
+          >
+            {isSaved ? <BookmarkCheck className="w-4 h-4" /> : <Bookmark className="w-4 h-4" />}
+          </button>
+        </div>
+
+        <div className="p-5 flex-1 flex flex-col justify-between gap-4">
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2 text-xs text-[#7B849A]">
+              <span className="truncate">{p.merchantName}</span>
+              <span className="shrink-0 text-[#3346D3] font-medium">{p.category}</span>
+            </div>
+            <h3 className="text-base font-bold text-[#26324B] line-clamp-2">{p.nameAr}</h3>
+            <p className="text-xs text-[#55607A]">
+              {p.stock > 0 ? `متوفر (${p.stock})` : 'نفذ المخزون'} · {SHIPPING_MODE_LABELS[p.shippingMode]}
+            </p>
+          </div>
+
+          <div className="space-y-3 pt-3 border-t border-[#F1F3FA]">
+            <div className="grid grid-cols-2 gap-2 text-xs bg-[#F7F8FF] p-2.5 rounded-xl border border-[#E7EAF3]">
+              <div>
+                <p className="text-[#7B849A]">السعر الأساسي</p>
+                <p className="font-mono-num font-semibold text-[#55607A]">{formatEGP(p.basePrice)}</p>
+              </div>
+              <div>
+                <p className="text-[#7B849A]">سعر البيع</p>
+                <p className="font-mono-num font-bold text-[#26324B]">{formatEGP(p.salePrice)}</p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between text-sm">
+              <span className="text-[#16A36A] font-semibold">عمولة المسوّق</span>
+              <span className="font-mono-num tabular-nums font-extrabold text-[#16A36A]">
+                {canCreateOrder ? formatEGP(p.affiliateCommission) : 'بعد الاعتماد'}
+              </span>
+            </div>
+
+            {link && (
+              <div className="flex items-center justify-between text-[11px] px-3 py-2 rounded-lg bg-[#E9FAFC] border border-[#27C6DA]/30 text-[#0E8FA3] font-semibold">
+                <span className="inline-flex items-center gap-1">
+                  <MousePointerClick className="w-3.5 h-3.5" />
+                  <span className="font-mono-num">{link.clicksCount}</span> نقرة
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <ShoppingBag className="w-3.5 h-3.5" />
+                  <span className="font-mono-num">{productOrders}</span> طلب
+                </span>
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={linkBusyId === p.id || !canCreateOrder}
+                onClick={() => handleGenerateAndCopyLink(p)}
+                className="py-2 text-xs ds-btn-cyan inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
+              >
+                <Link2 className="w-3.5 h-3.5" />
+                <span>{link ? 'نسخ الرابط' : 'إنشاء رابط'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={linkBusyId === p.id || !canCreateOrder}
+                onClick={() => handleShareLink(p)}
+                className="py-2 text-xs ds-btn-secondary inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+                <span>مشاركة</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => navigate(`/product/${encodeURIComponent(p.id)}`)}
+                className="py-2 text-xs ds-btn-secondary inline-flex items-center justify-center gap-1 cursor-pointer"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>التفاصيل</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setMediaModalProduct(p)}
+                className="py-2 text-xs ds-btn-secondary cursor-pointer"
+              >
+                المواد التسويقية
+              </button>
+            </div>
+
+            <button
+              type="button"
+              disabled={!canCreateOrder || p.stock <= 0}
+              onClick={() => {
+                setSelectedProductId(p.id);
+                setActiveTab('new-order');
+              }}
+              className="w-full py-2.5 text-xs ds-btn-primary disabled:opacity-50 cursor-pointer"
+            >
+              تسجيل طلب للعميل
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
 
   return (
     <DashboardLayout
-      roleTitle="لوحة المسوق"
+      roleTitle="لوحة المسوّق"
       accountSubtitle={affiliateProfile?.fullName || user.displayName || user.email || ''}
       navItems={navItems}
       activeTab={activeTab}
-      onSelectTab={setActiveTab}
+      onSelectTab={(key) => setActiveTab(normalizeInitialTab(key))}
+      headerActions={
+        <button
+          type="button"
+          onClick={() => setActiveTab('new-order')}
+          className="px-3.5 py-2 text-xs ds-btn-primary inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+        >
+          <PlusCircle className="w-4 h-4" />
+          <span className="hidden sm:inline">تسجيل طلب</span>
+        </button>
+      }
     >
       {/* Approval Gate Notice */}
       {!canCreateOrder && affiliateProfile && (
@@ -303,7 +759,7 @@ export function AffiliateDashboardPage() {
               حالة حساب المسوق: <ApprovalStatusLabel status={affiliateProfile.status} />
             </p>
             <p className="text-xs text-[#26324B]">
-              لا يمكنك تسجيل طلبات العملاء أو الوصول إلى عمولات المنتجات قبل موافقة إدارة المنصة على حسابك.
+              لا يمكنك تسجيل طلبات العملاء أو إنشاء الروابط التسويقية قبل موافقة إدارة المنصة على حسابك.
             </p>
           </div>
           {affiliateProfile.rejectionReason && (
@@ -312,48 +768,73 @@ export function AffiliateDashboardPage() {
         </div>
       )}
 
+      {/* 1. OVERVIEW */}
       {activeTab === 'overview' && (
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            <KpiBlock label="إجمالي الطلبات" value={orderStats.total} tone="info" icon={ShoppingBag} />
-            <KpiBlock label="الطلبات الجديدة" value={orderStats.newCount} tone="warning" icon={Clock} />
-            <KpiBlock label="الطلبات قيد التنفيذ" value={orderStats.inProgress} tone="violet" icon={Package} />
-            <KpiBlock label="الطلبات المكتملة" value={orderStats.delivered} tone="success" icon={CheckCircle2} />
-            <KpiBlock label="الطلبات الملغاة والمرتجعة" value={orderStats.cancelled} tone="danger" icon={XCircle} />
+        <div className="space-y-8">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
             <KpiBlock label="إجمالي المبيعات" value={formatEGP(orderStats.totalSales)} tone="primary" icon={TrendingUp} />
+            <KpiBlock label="إجمالي الطلبات" value={orderStats.total} tone="info" icon={ShoppingBag} />
+            <KpiBlock label="طلبات قيد المراجعة" value={orderStats.underReview} tone="warning" icon={Clock} />
+            <KpiBlock label="الطلبات المكتملة" value={orderStats.delivered} tone="success" icon={CheckCircle2} />
+            <KpiBlock label="الطلبات الملغاة" value={orderStats.cancelled} tone="danger" icon={XCircle} />
+            <KpiBlock label="إجمالي العمولات" value={formatEGP(orderStats.totalCommissionsEarned)} tone="violet" icon={TrendingUp} />
             <KpiBlock label="الأرباح المعلقة" value={formatEGP(ledger.pending + ledger.underReview)} tone="warning" icon={Clock} />
-            <KpiBlock label="الأرباح المتاحة للسحب" value={formatEGP(ledger.availableUnreserved)} tone="success" icon={Wallet} />
-            <KpiBlock label="إجمالي المبالغ المسحوبة" value={formatEGP(ledger.withdrawn)} tone="success" icon={CheckCircle2} />
+            <KpiBlock label="الرصيد المتاح للسحب" value={formatEGP(ledger.availableUnreserved)} tone="success" icon={Wallet} />
+            <KpiBlock label="نقرات الروابط التسويقية" value={totalClicks} tone="info" icon={MousePointerClick} />
+            <KpiBlock label="معدل التحويل" value={`${orderStats.conversionRate}%`} tone="primary" icon={Percent} />
           </div>
 
-          <div className="ds-card p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <h2 className="text-base font-semibold text-[#26324B]">جاهز لتسجيل طلب جديد؟</h2>
-              <p className="text-xs text-[#55607A]">
-                لا توجد روابط إحالة — كل طلب تسجله من حسابك يُنسب إليك تلقائياً بعمولة ثابتة محفوظة داخل الطلب.
-              </p>
+          <AffiliatePerformanceCharts orders={orders} commissions={commissions} />
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div className="ds-card p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <h3 className="text-base font-bold text-[#26324B]">ابدأ بتسويق المنتجات المعتمدة</h3>
+                <p className="text-xs text-[#55607A]">
+                  أنشئ رابطك التسويقي الخاص لكل منتج وتابع النقرات وسجّل الطلبات مباشرة.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab('products')}
+                className="px-5 py-2.5 text-xs ds-btn-primary whitespace-nowrap cursor-pointer"
+              >
+                استعراض المنتجات
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => setActiveTab('new-order')}
-              className="px-5 py-2.5 text-sm ds-btn-primary whitespace-nowrap cursor-pointer"
-            >
-              تسجيل طلب جديد
-            </button>
+            <div className="ds-card p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <h3 className="text-base font-bold text-[#26324B]">هل لديك طلب عميل جاهز؟</h3>
+                <p className="text-xs text-[#55607A]">
+                  سجّل بيانات العميل مباشرة وسيتم تثبيت عمولتك تلقائياً على الطلب.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab('new-order')}
+                className="px-5 py-2.5 text-xs ds-btn-violet whitespace-nowrap cursor-pointer"
+              >
+                تسجيل طلب جديد
+              </button>
+            </div>
           </div>
         </div>
       )}
 
+      {/* 2. PRODUCTS */}
       {activeTab === 'products' && (
         <div className="space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <h2 className="text-xl font-bold text-[#26324B]">المنتجات المعتمدة للتسويق ({filteredProducts.length})</h2>
+            <div>
+              <h2 className="text-xl font-bold text-[#26324B]">الكتالوج المركزي للمنتجات ({filteredProducts.length})</h2>
+              <p className="text-xs text-[#7B849A] mt-0.5">اختر منتجاتك، احفظها، أنشئ رابطك التسويقي الخاص أو سجّل طلبات مباشرة.</p>
+            </div>
             <div className="relative w-full sm:w-72">
               <Search className="w-4 h-4 text-[#3346D3] absolute right-3 top-1/2 -translate-y-1/2" />
               <input
                 value={productSearch}
                 onChange={(e) => setProductSearch(e.target.value)}
-                placeholder="ابحث باسم المنتج أو القسم..."
+                placeholder="ابحث باسم المنتج أو التاجر أو القسم..."
                 className="w-full pr-9 pl-3 py-2 text-sm ds-input"
               />
             </div>
@@ -362,9 +843,12 @@ export function AffiliateDashboardPage() {
           <div className="flex items-center gap-2 overflow-x-auto pb-1">
             <button
               type="button"
-              onClick={() => setProductCategory('all')}
+              onClick={() => {
+                setProductCategory('all');
+                setSelectedMerchantFilter('all');
+              }}
               className={`px-3.5 py-2 rounded-[10px] text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                productCategory === 'all'
+                productCategory === 'all' && selectedMerchantFilter === 'all'
                   ? 'bg-[#3346D3] text-white shadow-sm'
                   : 'bg-white text-[#55607A] hover:text-[#3346D3] border border-[#E7EAF3]'
               }`}
@@ -407,66 +891,507 @@ export function AffiliateDashboardPage() {
             })}
           </div>
 
+          {selectedMerchantFilter !== 'all' && (
+            <div className="flex items-center justify-between px-4 py-2.5 rounded-xl bg-[#EEF0FD] border border-[#3346D3]/20 text-xs">
+              <span className="font-semibold text-[#3346D3]">
+                عرض منتجات التاجر: {merchantShowcases.find((m) => m.merchantId === selectedMerchantFilter)?.merchantName || ''}
+              </span>
+              <button
+                type="button"
+                onClick={() => setSelectedMerchantFilter('all')}
+                className="font-bold text-[#20254A] hover:text-[#3346D3] cursor-pointer"
+              >
+                إلغاء التصفية
+              </button>
+            </div>
+          )}
+
           {filteredProducts.length === 0 ? (
             <div className="ds-card p-12 text-center text-sm text-[#55607A]">
-              لا توجد منتجات معتمدة مطابقة حالياً.
+              لا توجد منتجات معتمدة مطابقة لخيارات البحث الحالية.
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-              {filteredProducts.map((p) => (
-                <div key={p.id} className="ds-card-interactive overflow-hidden flex flex-col">
-                  <div className="aspect-[4/3] w-full bg-[#F1F3FA]">
-                    <MediaImage src={p.imageUrl} alt={p.nameAr} fallbackTitle={p.nameAr} className="w-full h-full object-cover" />
-                  </div>
-                  <div className="p-5 flex-1 flex flex-col justify-between gap-4">
-                    <div className="space-y-1.5">
-                      <p className="text-xs text-[#7B849A]">{p.merchantName} · {p.category}</p>
-                      <h3 className="text-base font-semibold text-[#26324B] line-clamp-2">{p.nameAr}</h3>
-                      <p className="text-xs text-[#55607A]">
-                        {p.stock > 0 ? `متوفر (${p.stock})` : 'نفذ المخزون'} · {SHIPPING_MODE_LABELS[p.shippingMode]}
-                      </p>
+              {filteredProducts.map(renderProductCard)}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 3. SAVED PRODUCTS */}
+      {activeTab === 'saved' && (
+        <div className="space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-xl font-bold text-[#26324B]">المنتجات المحفوظة ({savedProductList.length})</h2>
+              <p className="text-xs text-[#7B849A] mt-0.5">قائمة منتجاتك المفضلة لإنشاء روابطها ومشاركتها بسرعة.</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveTab('products')}
+              className="px-4 py-2 text-xs ds-btn-secondary cursor-pointer self-start"
+            >
+              تصفح المزيد من المنتجات
+            </button>
+          </div>
+          {savedProductList.length === 0 ? (
+            <div className="ds-card p-12 text-center space-y-3">
+              <Bookmark className="w-8 h-8 text-[#7B849A] mx-auto" />
+              <p className="text-sm text-[#55607A]">لم تحفظ أي منتجات بعد. اضغط على أيقونة الحفظ على أي منتج لإضافته هنا.</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+              {savedProductList.map(renderProductCard)}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 4. EXPLORE PRODUCTS & MERCHANTS */}
+      {activeTab === 'explore' && (
+        <div className="space-y-8">
+          <div className="space-y-1">
+            <h2 className="text-xl font-bold text-[#26324B]">استعراض التجار والأقسام</h2>
+            <p className="text-xs text-[#7B849A]">تصفح كل تاجر معتمد ككيان مستقل داخل الكتالوج الموحد واختر منتجاته للتسويق.</p>
+          </div>
+
+          <section className="space-y-4">
+            <h3 className="text-base font-bold text-[#26324B] flex items-center gap-2">
+              <Store className="w-4 h-4 text-[#3346D3]" />
+              <span>التجار المعتمدون ({merchantShowcases.length})</span>
+            </h3>
+            {merchantShowcases.length === 0 ? (
+              <div className="ds-card p-10 text-center text-sm text-[#7B849A]">لا يوجد تجار معتمدون حالياً.</div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                {merchantShowcases.map((m) => (
+                  <div key={m.merchantId} className="ds-card-interactive p-5 space-y-4">
+                    <div className="flex items-start gap-3">
+                      <div className="w-12 h-12 rounded-2xl bg-[#EEF0FD] text-[#3346D3] flex items-center justify-center shrink-0">
+                        <Store className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <h4 className="font-bold text-[#26324B] truncate">{m.merchantName}</h4>
+                        <p className="text-xs text-[#7B849A] mt-0.5">{m.productsCount} منتج معتمد</p>
+                      </div>
                     </div>
-                    <div className="space-y-3 pt-3 border-t border-[#F1F3FA]">
-                      <div className="flex justify-between text-sm">
-                        <span className="text-[#55607A]">السعر</span>
-                        <span className="font-mono-num tabular-nums font-semibold text-[#26324B]">{formatEGP(p.salePrice)}</span>
-                      </div>
-                      <div className="flex justify-between text-sm">
-                        <span className="text-[#16A36A] font-medium">عمولتك</span>
-                        <span className="font-mono-num tabular-nums font-bold text-[#16A36A]">
-                          {canCreateOrder ? formatEGP(p.affiliateCommission) : 'بعد الاعتماد'}
+                    <div className="flex flex-wrap gap-1.5">
+                      {Array.from(m.categories).slice(0, 3).map((cat) => (
+                        <span key={cat} className="px-2.5 py-1 rounded-lg bg-[#F7F8FF] border border-[#E7EAF3] text-[11px] font-medium text-[#55607A]">
+                          {cat}
                         </span>
-                      </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setMediaModalProduct(p)}
-                          className="py-2 text-xs ds-btn-secondary cursor-pointer"
-                        >
-                          المواد التسويقية
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => copyText(`${p.nameAr}\n${p.marketingCopyAr || p.descriptionAr}\nالسعر: ${formatEGP(p.salePrice)}`, 'الوصف التسويقي')}
-                          className="py-2 text-xs ds-btn-cyan cursor-pointer inline-flex items-center justify-center gap-1"
-                        >
-                          <Copy className="w-3.5 h-3.5" />
-                          <span>نسخ الوصف</span>
-                        </button>
-                      </div>
+                      ))}
+                    </div>
+                    <div className="flex items-center justify-between pt-3 border-t border-[#F1F3FA] text-xs">
+                      <span className="text-[#16A36A] font-semibold">أعلى عمولة: {formatEGP(m.maxCommission)}</span>
                       <button
                         type="button"
-                        disabled={!canCreateOrder || p.stock <= 0}
                         onClick={() => {
-                          setSelectedProductId(p.id);
-                          setActiveTab('new-order');
+                          setSelectedMerchantFilter(m.merchantId);
+                          setProductCategory('all');
+                          setActiveTab('products');
                         }}
-                        className="w-full py-2.5 text-xs ds-btn-primary disabled:opacity-50 cursor-pointer"
+                        className="font-bold text-[#3346D3] hover:text-[#7657E8] cursor-pointer"
                       >
-                        تسجيل طلب
+                        عرض المنتجات
                       </button>
                     </div>
                   </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="space-y-4">
+            <h3 className="text-base font-bold text-[#26324B]">تصفح حسب القسم</h3>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+              {PLATFORM_SECTIONS.map((sec) => {
+                const count = publicProducts.filter((p) => productMatchesSection(p.category, sec.slug)).length;
+                return (
+                  <button
+                    key={sec.slug}
+                    type="button"
+                    onClick={() => {
+                      setSelectedMerchantFilter('all');
+                      setProductCategory(sec.slug);
+                      setActiveTab('products');
+                    }}
+                    className="ds-card-interactive p-5 text-right space-y-1.5 cursor-pointer"
+                  >
+                    <p className="text-sm font-bold text-[#26324B]">{sec.labelAr}</p>
+                    <p className="text-xs text-[#7B849A]">{count} منتج معتمد</p>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* 5. ORDERS */}
+      {activeTab === 'orders' && (
+        <div className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <h2 className="text-xl font-bold text-[#26324B]">طلباتي ({filteredOrders.length})</h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="w-4 h-4 text-[#3346D3] absolute right-3 top-1/2 -translate-y-1/2" />
+                <input
+                  value={ordersSearch}
+                  onChange={(e) => setOrdersSearch(e.target.value)}
+                  placeholder="بحث برقم الطلب أو العميل..."
+                  className="pr-9 pl-3 py-2 text-xs ds-input w-56"
+                />
+              </div>
+              <select
+                value={ordersStatusFilter}
+                onChange={(e) => setOrdersStatusFilter(e.target.value as 'all' | OrderStatus)}
+                className="px-3 py-2 text-xs ds-input"
+              >
+                <option value="all">كل الحالات</option>
+                {(Object.keys(ORDER_STATUS_LABELS) as OrderStatus[]).map((st) => (
+                  <option key={st} value={st}>{ORDER_STATUS_LABELS[st]}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="ds-card overflow-x-auto">
+            <table className="w-full text-sm text-right">
+              <thead className="ds-table-head text-xs">
+                <tr>
+                  <th className="py-3.5 px-4 font-semibold">رقم الطلب</th>
+                  <th className="py-3.5 px-4 font-semibold">المنتج</th>
+                  <th className="py-3.5 px-4 font-semibold">العميل</th>
+                  <th className="py-3.5 px-4 font-semibold">التاريخ</th>
+                  <th className="py-3.5 px-4 font-semibold">الإجمالي</th>
+                  <th className="py-3.5 px-4 font-semibold">العمولة</th>
+                  <th className="py-3.5 px-4 font-semibold">حالة الطلب</th>
+                  <th className="py-3.5 px-4 font-semibold">حالة العمولة</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#F1F3FA]">
+                {filteredOrders.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="py-10 text-center text-[#7B849A]">لا توجد طلبات مطابقة حالياً.</td>
+                  </tr>
+                ) : (
+                  filteredOrders.map((o) => {
+                    const comm = commissions.find((c) => c.orderId === o.id);
+                    return (
+                      <tr key={o.id} className="hover:bg-[#FAFBFD] transition-colors">
+                        <td className="py-3.5 px-4 font-mono-num text-xs font-semibold text-[#3346D3]">{o.orderNumber}</td>
+                        <td className="py-3.5 px-4 text-[#26324B] font-medium">
+                          {o.productName} <span className="text-xs text-[#7B849A]">×{o.quantity}</span>
+                        </td>
+                        <td className="py-3.5 px-4 text-[#55607A]">
+                          {o.customerName}
+                          <br />
+                          <span className="text-xs text-[#7B849A]">{o.governorate}</span>
+                        </td>
+                        <td className="py-3.5 px-4 text-xs text-[#7B849A]">{formatDateAr(o.createdAt)}</td>
+                        <td className="py-3.5 px-4 font-mono-num tabular-nums text-[#26324B] font-medium">{formatEGP(o.totalAmount)}</td>
+                        <td className="py-3.5 px-4 font-mono-num tabular-nums text-[#16A36A] font-semibold">{formatEGP(o.totalAffiliateCommission)}</td>
+                        <td className="py-3.5 px-4"><OrderStatusLabel status={o.status} /></td>
+                        <td className="py-3.5 px-4">{comm ? <CommissionStatusLabel status={comm.status} /> : '—'}</td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* 6. SALES & EARNINGS */}
+      {activeTab === 'sales' && (
+        <div className="space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-xl font-bold text-[#26324B]">سجل المبيعات والأرباح ({salesRows.length})</h2>
+              <p className="text-xs text-[#7B849A] mt-0.5">تفاصيل كاملة لكل عملية بيع وعمولتها مع إمكانية التصدير إلى Excel / CSV.</p>
+            </div>
+            <button
+              type="button"
+              onClick={handleExportSales}
+              disabled={salesRows.length === 0}
+              className="px-4 py-2 text-xs ds-btn-primary inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 self-start"
+            >
+              <Download className="w-4 h-4" />
+              <span>تصدير Excel / CSV</span>
+            </button>
+          </div>
+
+          <div className="ds-card p-4 flex flex-col sm:flex-row gap-3">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-[#3346D3] absolute right-3 top-1/2 -translate-y-1/2" />
+              <input
+                value={salesSearch}
+                onChange={(e) => setSalesSearch(e.target.value)}
+                placeholder="ابحث برقم الطلب أو المنتج أو التاجر..."
+                className="w-full pr-9 pl-3 py-2 text-xs ds-input"
+              />
+            </div>
+            <select
+              value={salesOrderStatus}
+              onChange={(e) => setSalesOrderStatus(e.target.value as 'all' | OrderStatus)}
+              className="px-3 py-2 text-xs ds-input"
+            >
+              <option value="all">كل حالات الطلب</option>
+              {(Object.keys(ORDER_STATUS_LABELS) as OrderStatus[]).map((st) => (
+                <option key={st} value={st}>{ORDER_STATUS_LABELS[st]}</option>
+              ))}
+            </select>
+            <select
+              value={salesCommissionStatus}
+              onChange={(e) => setSalesCommissionStatus(e.target.value as 'all' | CommissionStatus)}
+              className="px-3 py-2 text-xs ds-input"
+            >
+              <option value="all">كل حالات العمولة</option>
+              {(Object.keys(COMMISSION_STATUS_LABELS) as CommissionStatus[]).map((st) => (
+                <option key={st} value={st}>{COMMISSION_STATUS_LABELS[st]}</option>
+              ))}
+            </select>
+          </div>
+
+          <div className="ds-card overflow-x-auto">
+            <table className="w-full text-sm text-right">
+              <thead className="ds-table-head text-xs">
+                <tr>
+                  <th className="py-3.5 px-4 font-semibold">رقم الطلب</th>
+                  <th className="py-3.5 px-4 font-semibold">اسم المنتج</th>
+                  <th className="py-3.5 px-4 font-semibold">اسم التاجر</th>
+                  <th className="py-3.5 px-4 font-semibold">تاريخ الطلب</th>
+                  <th className="py-3.5 px-4 font-semibold">قيمة الطلب</th>
+                  <th className="py-3.5 px-4 font-semibold">عمولة المسوّق</th>
+                  <th className="py-3.5 px-4 font-semibold">حالة الطلب</th>
+                  <th className="py-3.5 px-4 font-semibold">حالة العمولة</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#F1F3FA]">
+                {salesRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="py-10 text-center text-[#7B849A]">لا توجد مبيعات مطابقة للتصفية الحالية.</td>
+                  </tr>
+                ) : (
+                  salesRows.map(({ order, commission }) => (
+                    <tr key={order.id} className="hover:bg-[#FAFBFD]">
+                      <td className="py-3.5 px-4 font-mono-num text-xs font-semibold text-[#3346D3]">{order.orderNumber}</td>
+                      <td className="py-3.5 px-4 text-[#26324B] font-medium">{order.productName}</td>
+                      <td className="py-3.5 px-4 text-[#55607A]">{order.merchantName}</td>
+                      <td className="py-3.5 px-4 text-xs text-[#7B849A]">{formatDateAr(order.createdAt)}</td>
+                      <td className="py-3.5 px-4 font-mono-num font-semibold text-[#26324B]">{formatEGP(order.totalAmount)}</td>
+                      <td className="py-3.5 px-4 font-mono-num font-bold text-[#16A36A]">{formatEGP(order.totalAffiliateCommission)}</td>
+                      <td className="py-3.5 px-4"><OrderStatusLabel status={order.status} /></td>
+                      <td className="py-3.5 px-4">{commission ? <CommissionStatusLabel status={commission.status} /> : '—'}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* 7. WALLET & WITHDRAWALS */}
+      {activeTab === 'wallet' && (
+        <div className="space-y-8">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+            <KpiBlock label="الرصيد القابل للسحب" value={formatEGP(ledger.availableUnreserved)} tone="success" icon={Wallet} />
+            <KpiBlock label="الرصيد المعلق" value={formatEGP(ledger.pending + ledger.underReview)} tone="warning" icon={Clock} />
+            <KpiBlock label="محجوز لطلب مفتوح" value={formatEGP(ledger.reservedInOpenWithdrawals)} tone="info" icon={Package} />
+            <KpiBlock label="إجمالي الأرباح" value={formatEGP(orderStats.totalCommissionsEarned)} tone="violet" icon={TrendingUp} />
+            <KpiBlock label="إجمالي المسحوب" value={formatEGP(ledger.withdrawn)} tone="success" icon={CheckCircle2} />
+          </div>
+
+          <form onSubmit={handleRequestWithdrawal} className="ds-card p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <h3 className="text-base font-bold text-[#26324B]">تقديم طلب سحب جديد</h3>
+              <p className="text-xs text-[#55607A]">
+                الحد الأدنى للسحب: <span className="font-mono-num font-semibold text-[#3346D3]">{formatEGP(platformConfig.minWithdrawalAmount)}</span>
+                {' · '}{platformConfig.withdrawalMethodsLabel}
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <label className="space-y-1 text-xs">
+                <span className="text-[#26324B] font-medium">وسيلة السحب</span>
+                <select value={wMethod} onChange={(e) => setWMethod(e.target.value as PayoutMethod)} className="w-full px-3 py-2.5 text-sm ds-input">
+                  <option value="mobile_wallet">محفظة الهاتف المحمول</option>
+                  <option value="bank_transfer">تحويل بنكي</option>
+                  <option value="other">وسيلة أخرى</option>
+                </select>
+              </label>
+              <label className="space-y-1 text-xs">
+                <span className="text-[#26324B] font-medium">اسم المستفيد</span>
+                <input required value={wBeneficiary} onChange={(e) => setWBeneficiary(e.target.value)} className="w-full px-3 py-2.5 text-sm ds-input" />
+              </label>
+              <label className="space-y-1 text-xs">
+                <span className="text-[#26324B] font-medium">رقم المحفظة / الحساب البنكي</span>
+                <input required minLength={4} value={wDetails} onChange={(e) => setWDetails(e.target.value)} className="w-full px-3 py-2.5 text-sm ds-input" />
+              </label>
+            </div>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-2">
+              <p className="text-xs text-[#55607A]">
+                لا يمكن سحب العمولات قبل اعتماد استحقاقها. المتاح حالياً ({ledger.unreservedAvailableCommissions.length} عمولات):{' '}
+                <strong className="font-mono-num text-[#16A36A]">{formatEGP(ledger.availableUnreserved)}</strong>
+              </p>
+              <button
+                type="submit"
+                disabled={submittingWithdrawal || ledger.availableUnreserved < platformConfig.minWithdrawalAmount || ledger.unreservedAvailableCommissions.length === 0}
+                className="px-6 py-2.5 text-sm ds-btn-primary disabled:opacity-50 cursor-pointer"
+              >
+                {submittingWithdrawal ? 'جارٍ إرسال الطلب...' : 'تقديم طلب السحب'}
+              </button>
+            </div>
+          </form>
+
+          <div className="space-y-3">
+            <h3 className="text-base font-bold text-[#26324B]">سجل طلبات السحب</h3>
+            <div className="ds-card overflow-x-auto">
+              <table className="w-full text-sm text-right">
+                <thead className="ds-table-head text-xs">
+                  <tr>
+                    <th className="py-3.5 px-4 font-semibold">التاريخ</th>
+                    <th className="py-3.5 px-4 font-semibold">المبلغ</th>
+                    <th className="py-3.5 px-4 font-semibold">الوسيلة</th>
+                    <th className="py-3.5 px-4 font-semibold">الحالة</th>
+                    <th className="py-3.5 px-4 font-semibold">مرجع / ملاحظة</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#F1F3FA]">
+                  {withdrawals.length === 0 ? (
+                    <tr><td colSpan={5} className="py-8 text-center text-[#7B849A]">لا توجد طلبات سحب بعد.</td></tr>
+                  ) : (
+                    withdrawals.map((w) => (
+                      <tr key={w.id} className="hover:bg-[#FAFBFD]">
+                        <td className="py-3.5 px-4 text-xs text-[#7B849A]">{formatDateAr(w.createdAt)}</td>
+                        <td className="py-3.5 px-4 font-mono-num text-[#16A36A] font-semibold">{formatEGP(w.amount)}</td>
+                        <td className="py-3.5 px-4 text-[#55607A]">{PAYOUT_METHOD_LABELS[w.method]}</td>
+                        <td className="py-3.5 px-4"><WithdrawalStatusLabel status={w.status} /></td>
+                        <td className="py-3.5 px-4 text-xs text-[#55607A]">{w.transferReference || w.adminNote || '—'}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            <h3 className="text-base font-bold text-[#26324B]">سجل الحركات المالية ({walletTransactions.length})</h3>
+            <div className="ds-card overflow-x-auto">
+              <table className="w-full text-sm text-right">
+                <thead className="ds-table-head text-xs">
+                  <tr>
+                    <th className="py-3.5 px-4 font-semibold">العملية</th>
+                    <th className="py-3.5 px-4 font-semibold">التاريخ</th>
+                    <th className="py-3.5 px-4 font-semibold">القيمة</th>
+                    <th className="py-3.5 px-4 font-semibold">الحالة</th>
+                    <th className="py-3.5 px-4 font-semibold">التفاصيل</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#F1F3FA]">
+                  {walletTransactions.length === 0 ? (
+                    <tr><td colSpan={5} className="py-8 text-center text-[#7B849A]">لا توجد حركات مالية بعد.</td></tr>
+                  ) : (
+                    walletTransactions.map((tx) => (
+                      <tr key={tx.id} className="hover:bg-[#FAFBFD]">
+                        <td className="py-3.5 px-4 font-semibold text-[#26324B]">{tx.title}</td>
+                        <td className="py-3.5 px-4 text-xs text-[#7B849A] whitespace-nowrap">{tx.dateText}</td>
+                        <td className={`py-3.5 px-4 font-mono-num font-bold whitespace-nowrap ${tx.amount >= 0 ? 'text-[#16A36A]' : 'text-[#E5484D]'}`}>
+                          {tx.amount >= 0 ? `+${formatEGP(tx.amount)}` : formatEGP(tx.amount)}
+                        </td>
+                        <td className="py-3.5 px-4 text-xs font-semibold text-[#3346D3]">{tx.statusLabel}</td>
+                        <td className="py-3.5 px-4 text-xs text-[#55607A]">{tx.note || '—'}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 8. REFERRALS */}
+      {activeTab === 'referrals' && (
+        <AffiliateReferralsSection
+          userUid={user.uid}
+          isApproved={canCreateOrder}
+          referrals={referrals}
+          referralConfig={referralConfig}
+          onCopy={copyText}
+        />
+      )}
+
+      {/* 9. NOTIFICATIONS */}
+      {activeTab === 'notifications' && (
+        <div className="space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-xl font-bold text-[#26324B]">الإشعارات ({notifications.length})</h2>
+              <p className="text-xs text-[#7B849A]">تحديثات الطلبات والمبيعات والعمولات والسحوبات وتنبيهات الإدارة.</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <div className="inline-flex p-1 rounded-xl bg-white border border-[#E7EAF3]">
+                <button
+                  type="button"
+                  onClick={() => setNotifFilter('all')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${notifFilter === 'all' ? 'bg-[#3346D3] text-white' : 'text-[#55607A]'}`}
+                >
+                  الكل
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNotifFilter('unread')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${notifFilter === 'unread' ? 'bg-[#3346D3] text-white' : 'text-[#55607A]'}`}
+                >
+                  غير المقروء ({unreadNotifsCount})
+                </button>
+              </div>
+              {unreadNotifsCount > 0 && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await markAllNotificationsRead(notifications.filter((n) => !n.isRead).map((n) => n.id));
+                    showToast('تم تحديد جميع الإشعارات كمقروءة', 'success');
+                  }}
+                  className="px-3.5 py-2 text-xs ds-btn-secondary cursor-pointer"
+                >
+                  قراءة الكل
+                </button>
+              )}
+            </div>
+          </div>
+
+          {visibleNotifications.length === 0 ? (
+            <div className="ds-card p-12 text-center space-y-2">
+              <Bell className="w-8 h-8 text-[#7B849A] mx-auto" />
+              <p className="text-sm text-[#55607A]">لا توجد إشعارات في هذا العرض حالياً.</p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {visibleNotifications.map((n) => (
+                <div
+                  key={n.id}
+                  onClick={() => {
+                    if (!n.isRead) markPlatformNotificationRead(n.id);
+                  }}
+                  className={`ds-card p-4 sm:p-5 flex items-start justify-between gap-4 transition-colors cursor-pointer ${
+                    !n.isRead ? 'border-r-4 border-r-[#3346D3] bg-[#F5F6FF]' : ''
+                  }`}
+                >
+                  <div className="space-y-1">
+                    <p className="text-sm font-bold text-[#26324B]">{n.titleAr}</p>
+                    <p className="text-xs text-[#55607A] leading-relaxed">{n.messageAr}</p>
+                    <p className="text-[11px] text-[#7B849A]">{formatDateTimeAr(n.createdAt)}</p>
+                  </div>
+                  {!n.isRead && (
+                    <span className="shrink-0 px-2.5 py-1 rounded-lg bg-[#3346D3] text-white text-[11px] font-semibold">
+                      جديد
+                    </span>
+                  )}
                 </div>
               ))}
             </div>
@@ -474,6 +1399,61 @@ export function AffiliateDashboardPage() {
         </div>
       )}
 
+      {/* 10. PROFILE / SETTINGS */}
+      {activeTab === 'profile' && affiliateProfile && (
+        <form onSubmit={handleSaveProfile} className="max-w-2xl ds-card p-6 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-lg font-bold text-[#26324B]">إعدادات حساب المسوّق</h2>
+            <ApprovalStatusLabel status={affiliateProfile.status} />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <label className="space-y-1 text-sm">
+              <span className="text-[#26324B] font-medium">الهاتف</span>
+              <input value={pPhone} onChange={(e) => setPPhone(e.target.value)} dir="ltr" className="w-full px-3 py-2.5 ds-input font-mono-num" />
+            </label>
+            <label className="space-y-1 text-sm">
+              <span className="text-[#26324B] font-medium">المحافظة</span>
+              <select value={pGov} onChange={(e) => setPGov(e.target.value)} className="w-full px-3 py-2.5 ds-input">
+                {EGYPT_GOVERNORATES.map((g) => <option key={g} value={g}>{g}</option>)}
+              </select>
+            </label>
+            <label className="space-y-1 text-sm">
+              <span className="text-[#26324B] font-medium">وسيلة السحب المفضلة</span>
+              <select value={pPayoutMethod} onChange={(e) => setPPayoutMethod(e.target.value as PayoutMethod)} className="w-full px-3 py-2.5 ds-input">
+                <option value="mobile_wallet">محفظة الهاتف المحمول</option>
+                <option value="bank_transfer">تحويل بنكي</option>
+                <option value="other">وسيلة أخرى</option>
+              </select>
+            </label>
+            <label className="space-y-1 text-sm">
+              <span className="text-[#26324B] font-medium">بيانات الاستلام</span>
+              <input value={pPayoutDetails} onChange={(e) => setPPayoutDetails(e.target.value)} className="w-full px-3 py-2.5 ds-input" />
+            </label>
+          </div>
+          <label className="block space-y-1 text-sm">
+            <span className="text-[#26324B] font-medium">قنوات التسويق</span>
+            <input value={pChannels} onChange={(e) => setPChannels(e.target.value)} className="w-full px-3 py-2.5 ds-input" />
+          </label>
+          <button type="submit" disabled={savingProfile} className="px-6 py-2.5 text-sm ds-btn-primary cursor-pointer">
+            {savingProfile ? 'جارٍ الحفظ...' : 'حفظ التعديلات'}
+          </button>
+        </form>
+      )}
+
+      {/* 11. SUPPORT */}
+      {activeTab === 'support' && (
+        <AffiliateSupportSection
+          userUid={user.uid}
+          userName={affiliateProfile?.fullName || user.displayName || 'مسوق'}
+          userEmail={user.email || ''}
+          tickets={supportTickets}
+          supportPhone={platformConfig.supportPhone}
+          supportEmail={platformConfig.supportEmail}
+          onToast={showToast}
+        />
+      )}
+
+      {/* NEW ORDER FLOW */}
       {activeTab === 'new-order' && (
         <div className="max-w-3xl space-y-6">
           <div className="space-y-1">
@@ -594,205 +1574,6 @@ export function AffiliateDashboardPage() {
             </button>
           </form>
         </div>
-      )}
-
-      {activeTab === 'orders' && (
-        <div className="space-y-4">
-          <h2 className="text-xl font-bold text-[#26324B]">طلباتي ({orders.length})</h2>
-          <div className="ds-card overflow-x-auto">
-            <table className="w-full text-sm text-right">
-              <thead className="ds-table-head text-xs">
-                <tr>
-                  <th className="py-3.5 px-4 font-semibold">رقم الطلب</th>
-                  <th className="py-3.5 px-4 font-semibold">المنتج</th>
-                  <th className="py-3.5 px-4 font-semibold">العميل</th>
-                  <th className="py-3.5 px-4 font-semibold">التاريخ</th>
-                  <th className="py-3.5 px-4 font-semibold">الإجمالي</th>
-                  <th className="py-3.5 px-4 font-semibold">العمولة</th>
-                  <th className="py-3.5 px-4 font-semibold">حالة الطلب</th>
-                  <th className="py-3.5 px-4 font-semibold">حالة العمولة</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#F1F3FA]">
-                {orders.length === 0 ? (
-                  <tr>
-                    <td colSpan={8} className="py-10 text-center text-[#7B849A]">لم تسجل أي طلبات بعد.</td>
-                  </tr>
-                ) : (
-                  orders.map((o) => {
-                    const comm = commissions.find((c) => c.orderId === o.id);
-                    return (
-                      <tr key={o.id} className="hover:bg-[#FAFBFD] transition-colors">
-                        <td className="py-3.5 px-4 font-mono-num text-xs font-semibold text-[#3346D3]">{o.orderNumber}</td>
-                        <td className="py-3.5 px-4 text-[#26324B] font-medium">{o.productName} <span className="text-xs text-[#7B849A]">×{o.quantity}</span></td>
-                        <td className="py-3.5 px-4 text-[#55607A]">{o.customerName}<br /><span className="text-xs text-[#7B849A]">{o.governorate}</span></td>
-                        <td className="py-3.5 px-4 text-xs text-[#7B849A]">{formatDateAr(o.createdAt)}</td>
-                        <td className="py-3.5 px-4 font-mono-num tabular-nums text-[#26324B] font-medium">{formatEGP(o.totalAmount)}</td>
-                        <td className="py-3.5 px-4 font-mono-num tabular-nums text-[#16A36A] font-semibold">{formatEGP(o.totalAffiliateCommission)}</td>
-                        <td className="py-3.5 px-4"><OrderStatusLabel status={o.status} /></td>
-                        <td className="py-3.5 px-4">{comm ? <CommissionStatusLabel status={comm.status} /> : '—'}</td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {activeTab === 'earnings' && (
-        <div className="space-y-8">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-            <KpiBlock label="أرباح معلقة" value={formatEGP(ledger.pending)} tone="warning" icon={Clock} />
-            <KpiBlock label="قيد المراجعة" value={formatEGP(ledger.underReview)} tone="warning" icon={Clock} />
-            <KpiBlock label="متاحة للسحب" value={formatEGP(ledger.availableUnreserved)} tone="success" icon={Wallet} />
-            <KpiBlock label="محجوزة لطلب سحب مفتوح" value={formatEGP(ledger.reservedInOpenWithdrawals)} tone="info" icon={Package} />
-            <KpiBlock label="تم سحبها" value={formatEGP(ledger.withdrawn)} tone="success" icon={CheckCircle2} />
-          </div>
-
-          <form onSubmit={handleRequestWithdrawal} className="ds-card p-6 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <h3 className="text-base font-semibold text-[#26324B]">تقديم طلب سحب جديد</h3>
-              <p className="text-xs text-[#55607A]">
-                الحد الأدنى للسحب: <span className="font-mono-num font-semibold text-[#3346D3]">{formatEGP(platformConfig.minWithdrawalAmount)}</span>
-              </p>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <label className="space-y-1 text-xs">
-                <span className="text-[#26324B] font-medium">وسيلة السحب</span>
-                <select value={wMethod} onChange={(e) => setWMethod(e.target.value as PayoutMethod)} className="w-full px-3 py-2.5 text-sm ds-input">
-                  <option value="mobile_wallet">محفظة الهاتف المحمول</option>
-                  <option value="bank_transfer">تحويل بنكي</option>
-                  <option value="other">وسيلة أخرى</option>
-                </select>
-              </label>
-              <label className="space-y-1 text-xs">
-                <span className="text-[#26324B] font-medium">اسم المستفيد</span>
-                <input required value={wBeneficiary} onChange={(e) => setWBeneficiary(e.target.value)} className="w-full px-3 py-2.5 text-sm ds-input" />
-              </label>
-              <label className="space-y-1 text-xs">
-                <span className="text-[#26324B] font-medium">رقم المحفظة / الحساب البنكي</span>
-                <input required minLength={4} value={wDetails} onChange={(e) => setWDetails(e.target.value)} className="w-full px-3 py-2.5 text-sm ds-input" />
-              </label>
-            </div>
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-2">
-              <p className="text-xs text-[#55607A]">
-                المبلغ المتاح للطلب حالياً ({ledger.unreservedAvailableCommissions.length} عمولات):{' '}
-                <strong className="font-mono-num text-[#16A36A]">{formatEGP(ledger.availableUnreserved)}</strong>
-              </p>
-              <button
-                type="submit"
-                disabled={submittingWithdrawal || ledger.availableUnreserved < platformConfig.minWithdrawalAmount || ledger.unreservedAvailableCommissions.length === 0}
-                className="px-6 py-2.5 text-sm ds-btn-primary disabled:opacity-50 cursor-pointer"
-              >
-                {submittingWithdrawal ? 'جارٍ إرسال الطلب...' : 'تقديم طلب السحب'}
-              </button>
-            </div>
-          </form>
-
-          <div className="space-y-3">
-            <h3 className="text-base font-semibold text-[#26324B]">سجل طلبات السحب</h3>
-            <div className="ds-card overflow-x-auto">
-              <table className="w-full text-sm text-right">
-                <thead className="ds-table-head text-xs">
-                  <tr>
-                    <th className="py-3.5 px-4 font-semibold">التاريخ</th>
-                    <th className="py-3.5 px-4 font-semibold">المبلغ</th>
-                    <th className="py-3.5 px-4 font-semibold">الوسيلة</th>
-                    <th className="py-3.5 px-4 font-semibold">الحالة</th>
-                    <th className="py-3.5 px-4 font-semibold">مرجع / ملاحظة</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#F1F3FA]">
-                  {withdrawals.length === 0 ? (
-                    <tr><td colSpan={5} className="py-8 text-center text-[#7B849A]">لا توجد طلبات سحب بعد.</td></tr>
-                  ) : (
-                    withdrawals.map((w) => (
-                      <tr key={w.id} className="hover:bg-[#FAFBFD]">
-                        <td className="py-3.5 px-4 text-xs text-[#7B849A]">{formatDateAr(w.createdAt)}</td>
-                        <td className="py-3.5 px-4 font-mono-num text-[#16A36A] font-semibold">{formatEGP(w.amount)}</td>
-                        <td className="py-3.5 px-4 text-[#55607A]">{PAYOUT_METHOD_LABELS[w.method]}</td>
-                        <td className="py-3.5 px-4"><WithdrawalStatusLabel status={w.status} /></td>
-                        <td className="py-3.5 px-4 text-xs text-[#55607A]">{w.transferReference || w.adminNote || '—'}</td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          <div className="space-y-3">
-            <h3 className="text-base font-semibold text-[#26324B]">سجل العمولات (Ledger)</h3>
-            <div className="ds-card overflow-x-auto">
-              <table className="w-full text-sm text-right">
-                <thead className="ds-table-head text-xs">
-                  <tr>
-                    <th className="py-3.5 px-4 font-semibold">رقم الطلب</th>
-                    <th className="py-3.5 px-4 font-semibold">قيمة العمولة</th>
-                    <th className="py-3.5 px-4 font-semibold">الحالة</th>
-                    <th className="py-3.5 px-4 font-semibold">السبب / التفاصيل</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#F1F3FA]">
-                  {commissions.length === 0 ? (
-                    <tr><td colSpan={4} className="py-8 text-center text-[#7B849A]">لا توجد حركات عمولة بعد.</td></tr>
-                  ) : (
-                    commissions.map((c) => (
-                      <tr key={c.id} className="hover:bg-[#FAFBFD]">
-                        <td className="py-3.5 px-4 font-mono-num text-xs font-semibold text-[#3346D3]">{c.orderNumber}</td>
-                        <td className="py-3.5 px-4 font-mono-num font-semibold text-[#16A36A]">{formatEGP(c.amount)}</td>
-                        <td className="py-3.5 px-4"><CommissionStatusLabel status={c.status} /></td>
-                        <td className="py-3.5 px-4 text-xs text-[#55607A]">{c.reason}</td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {activeTab === 'profile' && affiliateProfile && (
-        <form onSubmit={handleSaveProfile} className="max-w-2xl ds-card p-6 space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-lg font-bold text-[#26324B]">بيانات حساب المسوق</h2>
-            <ApprovalStatusLabel status={affiliateProfile.status} />
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <label className="space-y-1 text-sm">
-              <span className="text-[#26324B] font-medium">الهاتف</span>
-              <input value={pPhone} onChange={(e) => setPPhone(e.target.value)} dir="ltr" className="w-full px-3 py-2.5 ds-input font-mono-num" />
-            </label>
-            <label className="space-y-1 text-sm">
-              <span className="text-[#26324B] font-medium">المحافظة</span>
-              <select value={pGov} onChange={(e) => setPGov(e.target.value)} className="w-full px-3 py-2.5 ds-input">
-                {EGYPT_GOVERNORATES.map((g) => <option key={g} value={g}>{g}</option>)}
-              </select>
-            </label>
-            <label className="space-y-1 text-sm">
-              <span className="text-[#26324B] font-medium">وسيلة السحب المفضلة</span>
-              <select value={pPayoutMethod} onChange={(e) => setPPayoutMethod(e.target.value as PayoutMethod)} className="w-full px-3 py-2.5 ds-input">
-                <option value="mobile_wallet">محفظة الهاتف المحمول</option>
-                <option value="bank_transfer">تحويل بنكي</option>
-                <option value="other">وسيلة أخرى</option>
-              </select>
-            </label>
-            <label className="space-y-1 text-sm">
-              <span className="text-[#26324B] font-medium">بيانات الاستلام</span>
-              <input value={pPayoutDetails} onChange={(e) => setPPayoutDetails(e.target.value)} className="w-full px-3 py-2.5 ds-input" />
-            </label>
-          </div>
-          <label className="block space-y-1 text-sm">
-            <span className="text-[#26324B] font-medium">قنوات التسويق</span>
-            <input value={pChannels} onChange={(e) => setPChannels(e.target.value)} className="w-full px-3 py-2.5 ds-input" />
-          </label>
-          <button type="submit" disabled={savingProfile} className="px-6 py-2.5 text-sm ds-btn-primary cursor-pointer">
-            {savingProfile ? 'جارٍ الحفظ...' : 'حفظ التعديلات'}
-          </button>
-        </form>
       )}
 
       {/* Marketing Library Modal */}

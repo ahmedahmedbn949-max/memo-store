@@ -482,6 +482,104 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidAffiliateSavedProduct(data) {
+      return data.keys().hasAll(['affiliateUid', 'productId', 'createdAt'])
+        && data.keys().hasOnly(['affiliateUid', 'productId', 'createdAt'])
+        && isValidId(data.affiliateUid)
+        && isValidId(data.productId)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAffiliateLink(data) {
+      return data.keys().hasAll([
+          'id', 'affiliateUid', 'productId', 'productName',
+          'merchantName', 'code', 'clicksCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'affiliateUid', 'productId', 'productName',
+          'merchantName', 'code', 'clicksCount', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.affiliateUid)
+        && isValidId(data.productId)
+        && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 140
+        && data.merchantName is string && data.merchantName.size() <= 120
+        && data.code is string && data.code.size() >= 3 && data.code.size() <= 64 && data.code.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.clicksCount is number && data.clicksCount >= 0 && data.clicksCount <= 10000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReferralCode(data) {
+      return data.keys().hasAll(['code', 'referrerUid', 'createdAt'])
+        && data.keys().hasOnly(['code', 'referrerUid', 'createdAt'])
+        && isValidId(data.code)
+        && data.code.size() >= 4 && data.code.size() <= 40
+        && isValidId(data.referrerUid)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAffiliateReferral(data) {
+      return data.keys().hasAll([
+          'id', 'referrerUid', 'referrerCode', 'referredUid', 'referredName',
+          'status', 'rewardAmount', 'conditionNote', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'referrerUid', 'referrerCode', 'referredUid', 'referredName',
+          'status', 'rewardAmount', 'conditionNote', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.referrerUid)
+        && isValidId(data.referrerCode)
+        && data.referrerCode.size() >= 4 && data.referrerCode.size() <= 40
+        && isValidId(data.referredUid)
+        && data.referredName is string && data.referredName.size() >= 2 && data.referredName.size() <= 100
+        && data.status in ['pending', 'active', 'qualified', 'rewarded', 'rejected']
+        && data.rewardAmount is number && data.rewardAmount >= 0 && data.rewardAmount <= 100000
+        && data.conditionNote is string && data.conditionNote.size() <= 400
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReferralConfig(data) {
+      return data.keys().hasAll([
+          'isEnabled', 'rewardType', 'rewardValue', 'minQualifiedOrders', 'conditionTextAr', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'isEnabled', 'rewardType', 'rewardValue', 'minQualifiedOrders', 'conditionTextAr', 'updatedAt'
+        ])
+        && data.isEnabled is bool
+        && data.rewardType in ['fixed', 'percent']
+        && data.rewardValue is number && data.rewardValue >= 0 && data.rewardValue <= 100000
+        && (data.rewardType != 'percent' || data.rewardValue <= 50)
+        && data.minQualifiedOrders is number && data.minQualifiedOrders >= 0 && data.minQualifiedOrders <= 1000
+        && data.conditionTextAr is string && data.conditionTextAr.size() <= 400
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSupportTicket(data) {
+      return data.keys().hasAll([
+          'id', 'userUid', 'userName', 'userEmail', 'userRole',
+          'subject', 'category', 'message', 'status', 'adminReply', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userUid', 'userName', 'userEmail', 'userRole',
+          'subject', 'category', 'message', 'status', 'adminReply', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.userUid)
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 100
+        && data.userEmail is string && data.userEmail.size() <= 160
+        && data.userRole in ['affiliate', 'merchant']
+        && data.subject is string && data.subject.size() >= 3 && data.subject.size() <= 160
+        && data.category is string && data.category.size() <= 60
+        && data.message is string && data.message.size() >= 5 && data.message.size() <= 2000
+        && data.status in ['open', 'in_progress', 'resolved', 'closed']
+        && data.adminReply is string && data.adminReply.size() <= 2000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // --- Connection Probe ---
     match /test/connection {
       allow get: if true;
@@ -925,6 +1023,122 @@ service cloud.firestore {
         && incoming().createdAt == request.time;
       allow update: if false;
       allow delete: if false;
+    }
+
+    // --- Affiliate Saved Products (Strictly Owner Scoped) ---
+    match /affiliate_saved_products/{docId} {
+      allow get: if isValidId(docId) && (
+        isAdmin() || (isSignedIn() && resource.data.affiliateUid == request.auth.uid)
+      );
+      allow list: if isRootAdmin() || (isSignedIn() && resource.data.affiliateUid == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(docId) && isValidAffiliateSavedProduct(incoming())
+        && incoming().affiliateUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(docId) && (
+        isAdmin() || (isSignedIn() && resource.data.affiliateUid == request.auth.uid)
+      );
+    }
+
+    // --- Affiliate Marketing Links (Non-PII Public Get for Tracking, Owner Scoped List/Create) ---
+    match /affiliate_links/{linkId} {
+      allow get: if isValidId(linkId);
+      allow list: if isRootAdmin() || (isSignedIn() && resource.data.affiliateUid == request.auth.uid);
+      allow create: if (isApprovedAffiliate() || isAdmin()) && isValidId(linkId) && isValidAffiliateLink(incoming())
+        && incoming().id == linkId
+        && incoming().affiliateUid == request.auth.uid
+        && incoming().clicksCount == 0
+        && exists(/databases/$(database)/documents/products/$(incoming().productId))
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(linkId) && (
+        (isAdmin()
+          && isValidAffiliateLink(incoming())
+          && incoming().id == existing().id
+          && incoming().affiliateUid == existing().affiliateUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time)
+        || (incoming().diff(existing()).affectedKeys().hasOnly(['clicksCount', 'updatedAt'])
+          && incoming().clicksCount is number
+          && incoming().clicksCount == existing().clicksCount + 1
+          && incoming().clicksCount <= 10000000
+          && incoming().updatedAt == request.time)
+      );
+      allow delete: if isValidId(linkId) && (
+        isAdmin() || (isSignedIn() && resource.data.affiliateUid == request.auth.uid)
+      );
+    }
+
+    // --- Affiliate Referral Codes (Non-PII Code -> ReferrerUid Lookup, No Public List) ---
+    match /affiliate_referral_codes/{code} {
+      allow get: if isValidId(code);
+      allow list: if isRootAdmin();
+      allow create: if (isApprovedAffiliate() || isAdmin()) && isValidId(code) && isValidReferralCode(incoming())
+        && incoming().code == code
+        && incoming().referrerUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(code);
+    }
+
+    // --- Affiliate Referrals (docId == referredUid; Admin-Only Reward Approval) ---
+    match /affiliate_referrals/{referredUid} {
+      allow get: if isValidId(referredUid) && (
+        isAdmin()
+        || (isSignedIn() && (resource.data.referrerUid == request.auth.uid || resource.data.referredUid == request.auth.uid))
+      );
+      allow list: if isRootAdmin()
+        || (isSignedIn() && (resource.data.referrerUid == request.auth.uid || resource.data.referredUid == request.auth.uid));
+      allow create: if isSignedIn() && isValidId(referredUid) && referredUid == request.auth.uid
+        && isValidAffiliateReferral(incoming())
+        && incoming().id == referredUid
+        && incoming().referredUid == request.auth.uid
+        && incoming().referrerUid != request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().rewardAmount == 0
+        && exists(/databases/$(database)/documents/affiliate_referral_codes/$(incoming().referrerCode))
+        && get(/databases/$(database)/documents/affiliate_referral_codes/$(incoming().referrerCode)).data.referrerUid == incoming().referrerUid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(referredUid) && isValidAffiliateReferral(incoming())
+        && incoming().id == existing().id
+        && incoming().referrerUid == existing().referrerUid
+        && incoming().referredUid == existing().referredUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // --- Platform Referral Program Config (Public Read, Admin-Only Write) ---
+    match /platform_referral_config/{configId} {
+      allow get: if isValidId(configId) && configId == 'main';
+      allow list: if isRootAdmin();
+      allow create: if isAdmin() && isValidId(configId) && configId == 'main'
+        && isValidReferralConfig(incoming()) && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(configId) && configId == 'main'
+        && isValidReferralConfig(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // --- Support Tickets (Strictly Owner Scoped, Admin Reply Only) ---
+    match /support_tickets/{ticketId} {
+      allow get: if isValidId(ticketId) && (
+        isAdmin() || (isSignedIn() && resource.data.userUid == request.auth.uid)
+      );
+      allow list: if isRootAdmin() || (isSignedIn() && resource.data.userUid == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(ticketId) && isValidSupportTicket(incoming())
+        && incoming().id == ticketId
+        && incoming().userUid == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().adminReply == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(ticketId) && isValidSupportTicket(incoming())
+        && incoming().id == existing().id
+        && incoming().userUid == existing().userUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(ticketId);
     }
 
     // --- Legacy MemoStore Collections (Protected / Admin Managed) ---

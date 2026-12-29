@@ -358,3 +358,62 @@ export interface PlatformHomepageConfig {
   updatedAt?: FirestoreTimestampLike;
 }
 
+export type ReferralStatus = 'pending' | 'active' | 'qualified' | 'rewarded' | 'rejected';
+export type ReferralRewardType = 'fixed' | 'percent';
+export type SupportTicketStatus = 'open' | 'in_progress' | 'resolved' | 'closed';
+
+export interface AffiliateSavedProduct {
+  id: string;
+  affiliateUid: string;
+  productId: string;
+  createdAt?: FirestoreTimestampLike;
+}
+
+export interface AffiliateLink {
+  id: string;
+  affiliateUid: string;
+  productId: string;
+  productName: string;
+  merchantName: string;
+  code: string;
+  clicksCount: number;
+  createdAt?: FirestoreTimestampLike;
+  updatedAt?: FirestoreTimestampLike;
+}
+
+export interface AffiliateReferral {
+  id: string;
+  referrerUid: string;
+  referrerCode: string;
+  referredUid: string;
+  referredName: string;
+  status: ReferralStatus;
+  rewardAmount: number;
+  conditionNote: string;
+  createdAt?: FirestoreTimestampLike;
+  updatedAt?: FirestoreTimestampLike;
+}
+
+export interface ReferralConfig {
+  isEnabled: boolean;
+  rewardType: ReferralRewardType;
+  rewardValue: number;
+  minQualifiedOrders: number;
+  conditionTextAr: string;
+  updatedAt?: FirestoreTimestampLike;
+}
+
+export interface SupportTicket {
+  id: string;
+  userUid: string;
+  userName: string;
+  userEmail: string;
+  userRole: 'affiliate' | 'merchant';
+  subject: string;
+  category: string;
+  message: string;
+  status: SupportTicketStatus;
+  adminReply: string;
+  createdAt?: FirestoreTimestampLike;
+  updatedAt?: FirestoreTimestampLike;
+}

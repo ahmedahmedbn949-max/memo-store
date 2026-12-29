@@ -15,6 +15,9 @@ import { auth, db, googleProvider, logFirestoreError, OperationType, ROOT_ADMIN_
 import { getArabicAuthErrorMessage, getFirebaseAuthErrorCode } from '../lib/authErrors';
 import type {
   Affiliate,
+  AffiliateLink,
+  AffiliateReferral,
+  AffiliateSavedProduct,
   AuditLog,
   Commission,
   Merchant,
@@ -27,11 +30,13 @@ import type {
   PlatformNotification,
   PlatformUser,
   ProductMedia,
+  ReferralConfig,
   Settlement,
   Shipment,
+  SupportTicket,
   Withdrawal,
 } from './types';
-import { DEFAULT_HOMEPAGE_CONFIG } from './operations';
+import { DEFAULT_HOMEPAGE_CONFIG, DEFAULT_REFERRAL_CONFIG } from './operations';
 
 export interface ToastMsg {
   id: string;
@@ -60,6 +65,7 @@ interface PlatformContextValue {
   isApprovedAffiliate: boolean;
   platformConfig: PlatformConfig;
   homepageConfig: PlatformHomepageConfig;
+  referralConfig: ReferralConfig;
   publicBanners: PlatformBanner[];
   adminBanners: PlatformBanner[];
   // Data slices (strictly scoped by RBAC in Firestore listeners)
@@ -76,6 +82,10 @@ interface PlatformContextValue {
   settlements: Settlement[];
   notifications: PlatformNotification[];
   auditLogs: AuditLog[];
+  savedProducts: AffiliateSavedProduct[];
+  affiliateLinks: AffiliateLink[];
+  referrals: AffiliateReferral[];
+  supportTickets: SupportTicket[];
   loading: boolean;
   // Auth actions
   signInWithGoogle: () => Promise<User | null>;
@@ -102,6 +112,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   const [affiliateProfile, setAffiliateProfile] = useState<Affiliate | null>(null);
   const [platformConfig, setPlatformConfig] = useState<PlatformConfig>(DEFAULT_CONFIG);
   const [homepageConfig, setHomepageConfig] = useState<PlatformHomepageConfig>(DEFAULT_HOMEPAGE_CONFIG);
+  const [referralConfig, setReferralConfig] = useState<ReferralConfig>(DEFAULT_REFERRAL_CONFIG);
   const [publicBanners, setPublicBanners] = useState<PlatformBanner[]>([]);
   const [adminBanners, setAdminBanners] = useState<PlatformBanner[]>([]);
 
@@ -119,6 +130,10 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   const [settlements, setSettlements] = useState<Settlement[]>([]);
   const [notifications, setNotifications] = useState<PlatformNotification[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+  const [savedProducts, setSavedProducts] = useState<AffiliateSavedProduct[]>([]);
+  const [affiliateLinks, setAffiliateLinks] = useState<AffiliateLink[]>([]);
+  const [referrals, setReferrals] = useState<AffiliateReferral[]>([]);
+  const [supportTickets, setSupportTickets] = useState<SupportTicket[]>([]);
   const [loading, setLoading] = useState(true);
 
   const [currentPath, setCurrentPath] = useState(() => window.location.pathname + window.location.search);
@@ -212,6 +227,10 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         setAdminBanners([]);
         setMerchantProducts([]);
         setProductMedia([]);
+        setSavedProducts([]);
+        setAffiliateLinks([]);
+        setReferrals([]);
+        setSupportTickets([]);
         return;
       }
 
@@ -315,11 +334,26 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       }
     );
 
+    const unsubRefCfg = onSnapshot(
+      doc(db, 'platform_referral_config', 'main'),
+      (snap) => {
+        if (snap.exists()) {
+          setReferralConfig({ ...DEFAULT_REFERRAL_CONFIG, ...(snap.data() as Partial<ReferralConfig>) });
+        } else {
+          setReferralConfig(DEFAULT_REFERRAL_CONFIG);
+        }
+      },
+      () => {
+        // Keep defaults quietly if referral config isn't saved yet
+      }
+    );
+
     return () => {
       unsubCfg();
       unsubPubProds();
       unsubHomeCfg();
       unsubPubBanners();
+      unsubRefCfg();
     };
   }, []);
 
@@ -452,6 +486,21 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
                 .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
             ),
           (e) => logFirestoreError(e, OperationType.LIST, 'platform_banners[admin]')
+        ),
+        onSnapshot(
+          query(collection(db, 'affiliate_referrals'), limit(200)),
+          (s) => setReferrals(sortByCreatedDesc(s.docs.map((d) => ({ ...(d.data() as Omit<AffiliateReferral, 'id'>), id: d.id })))),
+          (e) => logFirestoreError(e, OperationType.LIST, 'affiliate_referrals[admin]')
+        ),
+        onSnapshot(
+          query(collection(db, 'support_tickets'), limit(200)),
+          (s) => setSupportTickets(sortByCreatedDesc(s.docs.map((d) => ({ ...(d.data() as Omit<SupportTicket, 'id'>), id: d.id })))),
+          (e) => logFirestoreError(e, OperationType.LIST, 'support_tickets[admin]')
+        ),
+        onSnapshot(
+          query(collection(db, 'affiliate_links'), limit(300)),
+          (s) => setAffiliateLinks(sortByCreatedDesc(s.docs.map((d) => ({ ...(d.data() as Omit<AffiliateLink, 'id'>), id: d.id })))),
+          (e) => logFirestoreError(e, OperationType.LIST, 'affiliate_links[admin]')
         )
       );
     } else if (merchantProfile) {
@@ -508,6 +557,26 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
           query(collection(db, 'withdrawals'), where('affiliateUid', '==', user.uid), limit(200)),
           (s) => setWithdrawals(sortByCreatedDesc(s.docs.map((d) => ({ ...(d.data() as Omit<Withdrawal, 'id'>), id: d.id })))),
           (e) => logFirestoreError(e, OperationType.LIST, 'withdrawals[affiliate]')
+        ),
+        onSnapshot(
+          query(collection(db, 'affiliate_saved_products'), where('affiliateUid', '==', user.uid), limit(200)),
+          (s) => setSavedProducts(sortByCreatedDesc(s.docs.map((d) => ({ ...(d.data() as Omit<AffiliateSavedProduct, 'id'>), id: d.id })))),
+          (e) => logFirestoreError(e, OperationType.LIST, 'affiliate_saved_products[affiliate]')
+        ),
+        onSnapshot(
+          query(collection(db, 'affiliate_links'), where('affiliateUid', '==', user.uid), limit(200)),
+          (s) => setAffiliateLinks(sortByCreatedDesc(s.docs.map((d) => ({ ...(d.data() as Omit<AffiliateLink, 'id'>), id: d.id })))),
+          (e) => logFirestoreError(e, OperationType.LIST, 'affiliate_links[affiliate]')
+        ),
+        onSnapshot(
+          query(collection(db, 'affiliate_referrals'), where('referrerUid', '==', user.uid), limit(200)),
+          (s) => setReferrals(sortByCreatedDesc(s.docs.map((d) => ({ ...(d.data() as Omit<AffiliateReferral, 'id'>), id: d.id })))),
+          (e) => logFirestoreError(e, OperationType.LIST, 'affiliate_referrals[affiliate]')
+        ),
+        onSnapshot(
+          query(collection(db, 'support_tickets'), where('userUid', '==', user.uid), limit(100)),
+          (s) => setSupportTickets(sortByCreatedDesc(s.docs.map((d) => ({ ...(d.data() as Omit<SupportTicket, 'id'>), id: d.id })))),
+          (e) => logFirestoreError(e, OperationType.LIST, 'support_tickets[affiliate]')
         )
       );
       if (isApprovedAffiliate) {
@@ -544,6 +613,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     isApprovedAffiliate,
     platformConfig,
     homepageConfig,
+    referralConfig,
     publicBanners,
     adminBanners,
     publicProducts,
@@ -559,6 +629,10 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     settlements,
     notifications,
     auditLogs,
+    savedProducts,
+    affiliateLinks,
+    referrals,
+    supportTickets,
     loading,
     signInWithGoogle,
     logout,

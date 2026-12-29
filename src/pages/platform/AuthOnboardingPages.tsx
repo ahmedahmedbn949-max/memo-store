@@ -1,9 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Store, TrendingUp } from 'lucide-react';
 import { BrandLogo, BrandLogoMark } from '../../components/platform/BrandLogo';
 import { ApprovalStatusLabel } from '../../components/platform/StatusLabel';
 import { EGYPT_GOVERNORATES } from '../../platform/constants';
-import { submitAffiliateApplication, submitMerchantApplication } from '../../platform/operations';
+import { recordPendingAffiliateReferral, submitAffiliateApplication, submitMerchantApplication } from '../../platform/operations';
 import { usePlatform } from '../../platform/PlatformContext';
 import type { PayoutMethod } from '../../platform/types';
 
@@ -346,7 +346,7 @@ export function JoinMerchantPage() {
 }
 
 export function JoinAffiliatePage() {
-  const { user, affiliateProfile, signInWithGoogle, authBusy, showToast, navigate } = usePlatform();
+  const { user, affiliateProfile, currentPath, signInWithGoogle, authBusy, showToast, navigate } = usePlatform();
   const [fullName, setFullName] = useState(affiliateProfile?.fullName || user?.displayName || '');
   const [phone, setPhone] = useState(affiliateProfile?.phone || '');
   const [governorate, setGovernorate] = useState(affiliateProfile?.governorate || 'القاهرة');
@@ -354,7 +354,27 @@ export function JoinAffiliatePage() {
   const [experienceNote, setExperienceNote] = useState(affiliateProfile?.experienceNote || '');
   const [payoutMethod, setPayoutMethod] = useState<PayoutMethod>(affiliateProfile?.payoutMethod || 'mobile_wallet');
   const [payoutDetails, setPayoutDetails] = useState(affiliateProfile?.payoutDetails || '');
+  const [referralCode, setReferralCode] = useState(() => {
+    try {
+      return sessionStorage.getItem('ms_pending_ref_code') || '';
+    } catch {
+      return '';
+    }
+  });
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    const q = new URLSearchParams(currentPath.split('?')[1] || '');
+    const fromUrl = (q.get('ref') || '').trim().toUpperCase();
+    if (fromUrl && /^[A-Z0-9_-]{4,40}$/.test(fromUrl)) {
+      setReferralCode(fromUrl);
+      try {
+        sessionStorage.setItem('ms_pending_ref_code', fromUrl);
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }, [currentPath]);
 
   if (!user) {
     return (
@@ -417,6 +437,18 @@ export function JoinAffiliatePage() {
         payoutMethod,
         payoutDetails,
       });
+      if (referralCode) {
+        await recordPendingAffiliateReferral({
+          code: referralCode,
+          referredUid: user.uid,
+          referredName: fullName || user.displayName || 'مسوق جديد',
+        });
+        try {
+          sessionStorage.removeItem('ms_pending_ref_code');
+        } catch {
+          // ignore
+        }
+      }
       showToast('تم إرسال طلب انضمام المسوق بنجاح وبانتظار موافقة الإدارة', 'success');
       navigate('/affiliate');
     } catch {
@@ -432,6 +464,12 @@ export function JoinAffiliatePage() {
         <p className="text-xs font-bold text-[#7657E8]">انضم كمسوق بالعمولة</p>
         <h1 className="text-3xl font-extrabold text-[#26324B]">تقديم طلب انضمام مسوق</h1>
         <p className="text-sm text-[#55607A]">لن تتمكن من تسجيل طلبات العملاء إلا بعد موافقة إدارة المنصة.</p>
+        {referralCode && (
+          <p className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-[#E8F7F0] border border-[#16A36A]/25 text-xs font-bold text-[#16A36A]">
+            <span>تم تطبيق كود الدعوة:</span>
+            <span className="font-mono-num" dir="ltr">{referralCode}</span>
+          </p>
+        )}
       </div>
 
       <form onSubmit={handleSubmit} className="ds-card p-6 sm:p-8 space-y-4">

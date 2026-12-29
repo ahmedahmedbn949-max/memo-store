@@ -2,6 +2,8 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
+  increment,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -27,11 +29,17 @@ import type {
   PaymentMethod,
   PaymentRecordStatus,
   PayoutMethod,
+  AffiliateLink,
+  AffiliateReferral,
   PlatformConfig,
   PlatformBanner,
   PlatformHomepageConfig,
   ProductStatus,
+  ReferralConfig,
+  ReferralStatus,
   ShippingMode,
+  SupportTicket,
+  SupportTicketStatus,
   Withdrawal,
   WithdrawalStatus,
 } from './types';
@@ -1373,3 +1381,321 @@ export async function adminSaveHomepageConfig(params: {
   }
 }
 
+export const DEFAULT_REFERRAL_CONFIG: ReferralConfig = {
+  isEnabled: true,
+  rewardType: 'fixed',
+  rewardValue: 0,
+  minQualifiedOrders: 1,
+  conditionTextAr: 'تُمنح مكافأة الإحالة بعد مراجعة الإدارة وإتمام المسوّق المحال للطلبات المؤهلة.',
+};
+
+export function getAffiliateReferralCode(uid: string): string {
+  const clean = uid.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+  const part = clean.slice(0, 6).padEnd(6, '0');
+  return `MS-${part}`;
+}
+
+export function getAffiliateLinkId(affiliateUid: string, productId: string): string {
+  const input = `${affiliateUid}::${productId}`;
+  let h1 = 0xdeadbeef ^ input.length;
+  let h2 = 0x41c6ce57 ^ input.length;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  const hash = (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36).toUpperCase().slice(0, 8);
+  return `lk-${hash}`;
+}
+
+export async function toggleAffiliateSavedProduct(params: {
+  affiliateUid: string;
+  productId: string;
+  save: boolean;
+}) {
+  const docId = `${params.affiliateUid}_${params.productId}`;
+  const ref = doc(db, 'affiliate_saved_products', docId);
+  try {
+    if (params.save) {
+      await setDoc(ref, {
+        affiliateUid: params.affiliateUid,
+        productId: params.productId,
+        createdAt: serverTimestamp(),
+      });
+    } else {
+      await deleteDoc(ref);
+    }
+  } catch (err) {
+    handleFirestoreError(err, params.save ? OperationType.CREATE : OperationType.DELETE, `affiliate_saved_products/${docId}`);
+  }
+}
+
+export async function createOrGetAffiliateLink(params: {
+  affiliateUid: string;
+  product: MvProduct;
+}): Promise<AffiliateLink> {
+  const linkId = getAffiliateLinkId(params.affiliateUid, params.product.id);
+  const ref = doc(db, 'affiliate_links', linkId);
+  try {
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      return { ...(snap.data() as Omit<AffiliateLink, 'id'>), id: snap.id };
+    }
+    const payload = {
+      id: linkId,
+      affiliateUid: params.affiliateUid,
+      productId: params.product.id,
+      productName: clamp(params.product.nameAr, 140),
+      merchantName: clamp(params.product.merchantName, 120),
+      code: linkId.toUpperCase(),
+      clicksCount: 0,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    await setDoc(ref, payload);
+    return {
+      ...payload,
+      createdAt: undefined,
+      updatedAt: undefined,
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `affiliate_links/${linkId}`);
+  }
+}
+
+export async function resolveAndTrackAffiliateLink(linkId: string, shouldIncrement: boolean): Promise<{ productId: string } | null> {
+  const cleanId = linkId.trim();
+  if (!cleanId || !/^[a-zA-Z0-9_-]{1,128}$/.test(cleanId)) return null;
+  const ref = doc(db, 'affiliate_links', cleanId);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) return null;
+  const data = snap.data() as Partial<AffiliateLink>;
+  const productId = typeof data.productId === 'string' ? data.productId : '';
+  if (!productId) return null;
+  if (shouldIncrement) {
+    try {
+      await updateDoc(ref, {
+        clicksCount: increment(1),
+        updatedAt: serverTimestamp(),
+      });
+    } catch {
+      // Redirect continues gracefully even if tracking update is blocked
+    }
+  }
+  return { productId };
+}
+
+export async function ensureAffiliateReferralCode(uid: string): Promise<string> {
+  const code = getAffiliateReferralCode(uid);
+  const ref = doc(db, 'affiliate_referral_codes', code);
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await setDoc(ref, {
+        code,
+        referrerUid: uid,
+        createdAt: serverTimestamp(),
+      });
+    }
+    return code;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `affiliate_referral_codes/${code}`);
+  }
+}
+
+export async function recordPendingAffiliateReferral(params: {
+  code: string;
+  referredUid: string;
+  referredName: string;
+}): Promise<boolean> {
+  const cleanCode = params.code.trim().toUpperCase();
+  if (!cleanCode || !/^[A-Z0-9_-]{4,40}$/.test(cleanCode)) return false;
+  try {
+    const codeSnap = await getDoc(doc(db, 'affiliate_referral_codes', cleanCode));
+    if (!codeSnap.exists()) return false;
+    const codeData = codeSnap.data() as { referrerUid?: string };
+    const referrerUid = codeData.referrerUid;
+    if (!referrerUid || referrerUid === params.referredUid) return false;
+
+    const referralRef = doc(db, 'affiliate_referrals', params.referredUid);
+    const existing = await getDoc(referralRef);
+    if (existing.exists()) return false;
+
+    await setDoc(referralRef, {
+      id: params.referredUid,
+      referrerUid,
+      referrerCode: cleanCode,
+      referredUid: params.referredUid,
+      referredName: clamp(params.referredName, 100) || 'مسوق جديد',
+      status: 'pending',
+      rewardAmount: 0,
+      conditionNote: 'بانتظار مراجعة الإدارة واستيفاء شروط الإحالة',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return true;
+  } catch {
+    // Non-blocking during affiliate onboarding
+    return false;
+  }
+}
+
+export async function adminSaveReferralConfig(params: {
+  config: Omit<ReferralConfig, 'updatedAt'>;
+  adminUid: string;
+  adminEmail: string;
+}) {
+  const rewardValue = params.config.rewardType === 'percent'
+    ? Math.min(50, Math.max(0, roundMoney(params.config.rewardValue)))
+    : Math.max(0, roundMoney(params.config.rewardValue));
+
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'platform_referral_config', 'main'), {
+    isEnabled: Boolean(params.config.isEnabled),
+    rewardType: params.config.rewardType,
+    rewardValue,
+    minQualifiedOrders: Math.min(1000, Math.max(0, Math.round(Number(params.config.minQualifiedOrders) || 0))),
+    conditionTextAr: clamp(params.config.conditionTextAr, 400),
+    updatedAt: serverTimestamp(),
+  });
+  appendAuditLog(
+    batch,
+    params.adminUid,
+    params.adminEmail,
+    'admin',
+    'referral_config_updated',
+    'platform_referral_config',
+    'main',
+    `تحديث برنامج الإحالات: ${params.config.rewardType === 'percent' ? `${rewardValue}%` : `${rewardValue} ج.م`}`
+  );
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'platform_referral_config/main');
+  }
+}
+
+export async function adminUpdateReferralStatus(params: {
+  referral: AffiliateReferral;
+  status: ReferralStatus;
+  rewardAmount: number;
+  conditionNote: string;
+  adminUid: string;
+  adminEmail: string;
+}) {
+  const safeReward = Math.max(0, roundMoney(params.rewardAmount));
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'affiliate_referrals', params.referral.id), {
+    status: params.status,
+    rewardAmount: safeReward,
+    conditionNote: clamp(params.conditionNote, 400),
+    updatedAt: serverTimestamp(),
+  });
+  appendNotification(
+    batch,
+    params.referral.referrerUid,
+    'تحديث مكافأة إحالة',
+    `تم تحديث حالة الإحالة (${params.referral.referredName}) إلى: ${params.status}${safeReward > 0 ? ` — المكافأة: ${safeReward} ج.م` : ''}`,
+    'commission',
+    params.referral.id
+  );
+  appendAuditLog(
+    batch,
+    params.adminUid,
+    params.adminEmail,
+    'admin',
+    `referral_${params.status}`,
+    'affiliate_referral',
+    params.referral.id,
+    `إحالة ${params.referral.referredName} -> ${params.status} (${safeReward} ج.م)`
+  );
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `affiliate_referrals/${params.referral.id}`);
+  }
+}
+
+export async function createSupportTicket(params: {
+  userUid: string;
+  userName: string;
+  userEmail: string;
+  userRole: 'affiliate' | 'merchant';
+  subject: string;
+  category: string;
+  message: string;
+}): Promise<string> {
+  const ref = doc(collection(db, 'support_tickets'));
+  try {
+    await setDoc(ref, {
+      id: ref.id,
+      userUid: params.userUid,
+      userName: clamp(params.userName, 100) || 'مستخدم',
+      userEmail: clamp(params.userEmail, 160),
+      userRole: params.userRole,
+      subject: clamp(params.subject, 160),
+      category: clamp(params.category, 60) || 'عام',
+      message: clamp(params.message, 2000),
+      status: 'open',
+      adminReply: '',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return ref.id;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `support_tickets/${ref.id}`);
+  }
+}
+
+export async function adminReplySupportTicket(params: {
+  ticket: SupportTicket;
+  status: SupportTicketStatus;
+  adminReply: string;
+  adminUid: string;
+  adminEmail: string;
+}) {
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'support_tickets', params.ticket.id), {
+    status: params.status,
+    adminReply: clamp(params.adminReply, 2000),
+    updatedAt: serverTimestamp(),
+  });
+  appendNotification(
+    batch,
+    params.ticket.userUid,
+    `رد الدعم: ${clamp(params.ticket.subject, 60)}`,
+    clamp(params.adminReply || `تم تحديث حالة التذكرة إلى ${params.status}`, 400),
+    'system',
+    params.ticket.id
+  );
+  appendAuditLog(
+    batch,
+    params.adminUid,
+    params.adminEmail,
+    'admin',
+    'ticket_replied',
+    'support_ticket',
+    params.ticket.id,
+    `رد على تذكرة: ${params.ticket.subject} (${params.status})`
+  );
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `support_tickets/${params.ticket.id}`);
+  }
+}
+
+export async function markAllNotificationsRead(notificationIds: string[]) {
+  if (notificationIds.length === 0) return;
+  const batch = writeBatch(db);
+  notificationIds.slice(0, 50).forEach((id) => {
+    batch.update(doc(db, 'notifications', id), { isRead: true });
+  });
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, 'notifications[bulk_read]');
+  }
+}
