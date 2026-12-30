@@ -7,6 +7,7 @@ import {
   Plus,
   Search,
   ShoppingBag,
+  Sparkles,
   Trash2,
   TrendingUp,
   Truck,
@@ -308,6 +309,7 @@ export function MerchantDashboardPage() {
     { key: 'shipments', label: 'الشحنات', icon: Truck },
     { key: 'finance', label: 'المستحقات والتسويات', icon: Wallet },
     { key: 'profile', label: 'ملف النشاط', icon: User },
+    { key: 'memo-ai', label: 'مساعد Memo AI', icon: Sparkles },
   ];
 
   return (
@@ -316,7 +318,13 @@ export function MerchantDashboardPage() {
       accountSubtitle={merchantProfile?.businessName || user.email || ''}
       navItems={navItems}
       activeTab={activeTab}
-      onSelectTab={setActiveTab}
+      onSelectTab={(key) => {
+        if (key === 'memo-ai') {
+          navigate('/memo-ai');
+          return;
+        }
+        setActiveTab(key);
+      }}
     >
       {!isApprovedMerchant && merchantProfile && (
         <div className="mb-6 p-5 rounded-2xl bg-[#E9FAFC] border border-[#27C6DA]/40 space-y-1">

@@ -14,6 +14,7 @@ import {
   Settings,
   ShieldCheck,
   ShoppingBag,
+  Sparkles,
   Store,
   Trash2,
   TrendingUp,
@@ -22,6 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import { AdminAnalyticsCharts } from '../../components/platform/AdminCharts';
+import { AdminMemoAiSection } from '../../components/platform/AdminMemoAiSection';
 import { AdminReferralSupportPanel } from '../../components/platform/AffiliateSections';
 import { AdminStorefrontSection } from '../../components/platform/AdminStorefrontSection';
 import { BrandLogoMark } from '../../components/platform/BrandLogo';
@@ -90,7 +92,7 @@ import type {
   WithdrawalStatus,
 } from '../../platform/types';
 
-type AdminTab = 'overview' | 'affiliates' | 'merchants' | 'products' | 'orders' | 'finance' | 'storefront' | 'settings';
+type AdminTab = 'overview' | 'affiliates' | 'merchants' | 'products' | 'orders' | 'finance' | 'storefront' | 'memo-ai' | 'settings';
 type FinanceSection = 'commissions' | 'withdrawals' | 'settlements';
 
 const inputCls = 'w-full px-3.5 py-2.5 text-sm ds-input';
@@ -342,6 +344,7 @@ export function AdminDashboardPage() {
     { key: 'orders', label: 'الطلبات والشحن', icon: ClipboardList, badgeCount: overview.newOrders },
     { key: 'finance', label: 'المالية والسحوبات', icon: Wallet, badgeCount: overview.pendingWithdrawals },
     { key: 'storefront', label: 'إدارة واجهة المنصة', icon: LayoutTemplate },
+    { key: 'memo-ai', label: 'إدارة Memo AI', icon: Sparkles },
     { key: 'settings', label: 'الإعدادات والسجل', icon: Settings },
   ];
 
@@ -1397,6 +1400,9 @@ export function AdminDashboardPage() {
 
       {/* 6.5 STOREFRONT & BANNER MANAGEMENT */}
       {activeTab === 'storefront' && <AdminStorefrontSection />}
+
+      {/* 6.8 MEMO AI MANAGEMENT */}
+      {activeTab === 'memo-ai' && <AdminMemoAiSection />}
 
       {/* 7. SETTINGS & AUDIT LOGS */}
       {activeTab === 'settings' && (

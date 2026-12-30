@@ -21,6 +21,7 @@ import {
   Settings,
   Share2,
   ShoppingBag,
+  Sparkles,
   Store,
   TrendingUp,
   Wallet,
@@ -608,6 +609,7 @@ export function AffiliateDashboardPage() {
     { key: 'notifications', label: 'الإشعارات', icon: Bell, badgeCount: unreadNotifsCount || undefined },
     { key: 'profile', label: 'الإعدادات', icon: Settings },
     { key: 'support', label: 'التواصل مع الدعم', icon: LifeBuoy },
+    { key: 'memo-ai', label: 'مساعد Memo AI', icon: Sparkles },
   ];
 
   const renderProductCard = (p: MvProduct) => {
@@ -739,7 +741,13 @@ export function AffiliateDashboardPage() {
       accountSubtitle={affiliateProfile?.fullName || user.displayName || user.email || ''}
       navItems={navItems}
       activeTab={activeTab}
-      onSelectTab={(key) => setActiveTab(normalizeInitialTab(key))}
+      onSelectTab={(key) => {
+        if (key === 'memo-ai') {
+          navigate('/memo-ai');
+          return;
+        }
+        setActiveTab(normalizeInitialTab(key));
+      }}
       headerActions={
         <button
           type="button"

@@ -1,11 +1,13 @@
 import React from 'react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PlatformToastContainer, PublicFooter, PublicHeader } from './components/platform/PublicShell';
+import { FloatingMemoAI } from './components/platform/FloatingMemoAI';
 import { AffiliateLinkRedirectPage } from './components/platform/AffiliateSections';
 import { AdminDashboardPage } from './pages/platform/AdminDashboardPage';
 import { AffiliateDashboardPage } from './pages/platform/AffiliateDashboardPage';
 import { JoinAffiliatePage, JoinMerchantPage, LoginPage, RegisterPage } from './pages/platform/AuthOnboardingPages';
 import { LandingPage } from './pages/platform/LandingPage';
+import { MemoAiPage } from './pages/platform/MemoAiPage';
 import { MerchantDashboardPage } from './pages/platform/MerchantDashboardPage';
 import { PublicCatalogPage, PublicProductDetailPage } from './pages/platform/PublicCatalogPage';
 import { AboutPage, ContactPage, HowItWorksPage, LegalPage } from './pages/platform/PublicInfoPages';
@@ -15,14 +17,16 @@ function AppRouter() {
   const { currentPath } = usePlatform();
   const basePath = currentPath.split('?')[0].replace(/\/+$/, '') || '/';
 
-  // Role dashboards render with their own dedicated RTL sidebar layout
-  if (basePath === '/admin' || basePath === '/merchant' || basePath === '/affiliate') {
+  // Role dashboards and Memo AI render with their own dedicated RTL sidebar layout
+  if (basePath === '/admin' || basePath === '/merchant' || basePath === '/affiliate' || basePath === '/memo-ai') {
     return (
       <>
         {basePath === '/admin' ? (
           <AdminDashboardPage />
         ) : basePath === '/merchant' ? (
           <MerchantDashboardPage />
+        ) : basePath === '/memo-ai' ? (
+          <MemoAiPage />
         ) : (
           <AffiliateDashboardPage />
         )}
@@ -81,6 +85,7 @@ export default function App() {
     <ErrorBoundary>
       <PlatformProvider>
         <AppRouter />
+        <FloatingMemoAI />
       </PlatformProvider>
     </ErrorBoundary>
   );

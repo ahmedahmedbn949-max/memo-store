@@ -607,6 +607,105 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidMemoAiConfig(data) {
+      return data.keys().hasAll([
+          'enabled', 'merchantEnabled', 'affiliateEnabled', 'adminEnabled',
+          'model', 'retentionDays', 'plans', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'enabled', 'merchantEnabled', 'affiliateEnabled', 'adminEnabled',
+          'model', 'retentionDays', 'plans', 'updatedAt'
+        ])
+        && data.enabled is bool
+        && data.merchantEnabled is bool
+        && data.affiliateEnabled is bool
+        && data.adminEnabled is bool
+        && data.model in ['gemini-helium', 'gemini-4-hydrogen', 'gemini-3.5-flash-lite']
+        && data.retentionDays is number && data.retentionDays >= 1 && data.retentionDays <= 365
+        && data.plans is map && data.plans.size() <= 5
+        && data.plans.keys().hasAll(['free', 'pro', 'premium'])
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMemoAiSubscription(data) {
+      return data.keys().hasAll([
+          'userUid', 'userEmail', 'userName', 'planId', 'status',
+          'expiresAt', 'note', 'updatedByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userUid', 'userEmail', 'userName', 'planId', 'status',
+          'expiresAt', 'note', 'updatedByUid', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userUid)
+        && data.userEmail is string && data.userEmail.size() <= 160
+        && data.userName is string && data.userName.size() <= 120
+        && data.planId in ['free', 'pro', 'premium']
+        && data.status in ['active', 'suspended', 'expired']
+        && data.expiresAt is string && data.expiresAt.size() <= 40
+        && data.note is string && data.note.size() <= 300
+        && isValidId(data.updatedByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMemoAiUsage(data) {
+      return data.keys().hasAll([
+          'userUid', 'userRole', 'planId', 'dailyDate', 'dailyCount',
+          'monthlyKey', 'monthlyCount', 'totalCount', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userUid', 'userRole', 'planId', 'dailyDate', 'dailyCount',
+          'monthlyKey', 'monthlyCount', 'totalCount', 'updatedAt'
+        ])
+        && isValidId(data.userUid)
+        && data.userRole in ['admin', 'merchant', 'affiliate', 'pending']
+        && data.planId in ['free', 'pro', 'premium']
+        && data.dailyDate is string && data.dailyDate.size() == 10 && data.dailyDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.dailyCount is number && data.dailyCount >= 0 && data.dailyCount <= 100000
+        && data.monthlyKey is string && data.monthlyKey.size() == 7 && data.monthlyKey.matches('^\\d{4}-\\d{2}$')
+        && data.monthlyCount is number && data.monthlyCount >= 0 && data.monthlyCount <= 1000000
+        && data.totalCount is number && data.totalCount >= 0 && data.totalCount <= 10000000
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMemoAiConversation(data) {
+      return data.keys().hasAll([
+          'id', 'userUid', 'userRole', 'title', 'messageCount',
+          'lastMessagePreview', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userUid', 'userRole', 'title', 'messageCount',
+          'lastMessagePreview', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.userUid)
+        && data.userRole in ['admin', 'merchant', 'affiliate', 'pending']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.messageCount is number && data.messageCount >= 0 && data.messageCount <= 5000
+        && data.lastMessagePreview is string && data.lastMessagePreview.size() <= 200
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMemoAiMessage(data) {
+      return data.keys().hasAll([
+          'id', 'conversationId', 'userUid', 'sender', 'content',
+          'model', 'isError', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'conversationId', 'userUid', 'sender', 'content',
+          'model', 'isError', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.conversationId)
+        && isValidId(data.userUid)
+        && data.sender in ['user', 'assistant']
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 12000
+        && data.model is string && data.model.size() <= 60
+        && data.isError is bool
+        && data.createdAt is timestamp;
+    }
+
     // --- Connection Probe ---
     match /test/connection {
       allow get: if true;
@@ -1196,6 +1295,99 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
       allow delete: if isAdmin() && isValidId(testimonialId);
+    }
+
+    // --- Memo AI Config (Signed-in Read, Admin-Only Write) ---
+    match /memo_ai_config/{configId} {
+      allow get: if isSignedIn() && isValidId(configId) && configId == 'main';
+      allow list: if isRootAdmin();
+      allow create: if isAdmin() && isValidId(configId) && configId == 'main'
+        && isValidMemoAiConfig(incoming()) && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(configId) && configId == 'main'
+        && isValidMemoAiConfig(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // --- Memo AI Subscriptions (Owner Read, Admin-Only Write; no self-upgrades) ---
+    match /memo_ai_subscriptions/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isRootAdmin();
+      allow create: if isAdmin() && isValidId(userId) && isValidMemoAiSubscription(incoming())
+        && incoming().userUid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(userId) && isValidMemoAiSubscription(incoming())
+        && incoming().userUid == existing().userUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // --- Memo AI Usage (Owner Monotonic Increment Only, Admin Full Control) ---
+    match /memo_ai_usage/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isRootAdmin();
+      allow create: if isValidId(userId) && isValidMemoAiUsage(incoming())
+        && incoming().userUid == userId
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (isOwner(userId)
+            && incoming().dailyCount == 1
+            && incoming().monthlyCount == 1
+            && incoming().totalCount == 1)
+        );
+      allow update: if isValidId(userId) && isValidMemoAiUsage(incoming())
+        && incoming().userUid == existing().userUid
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (isOwner(userId)
+            && incoming().totalCount == existing().totalCount + 1
+            && (incoming().dailyDate == existing().dailyDate
+              ? incoming().dailyCount == existing().dailyCount + 1
+              : incoming().dailyCount == 1)
+            && (incoming().monthlyKey == existing().monthlyKey
+              ? incoming().monthlyCount == existing().monthlyCount + 1
+              : incoming().monthlyCount == 1))
+        );
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // --- Memo AI Conversations & Messages (Strictly Owner-Scoped) ---
+    match /memo_ai_conversations/{conversationId} {
+      allow get: if isValidId(conversationId) && (isAdmin() || (isSignedIn() && resource.data.userUid == request.auth.uid));
+      allow list: if isRootAdmin() || (isSignedIn() && resource.data.userUid == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(conversationId) && isValidMemoAiConversation(incoming())
+        && incoming().id == conversationId
+        && incoming().userUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(conversationId) && isValidMemoAiConversation(incoming())
+        && incoming().id == existing().id
+        && incoming().userUid == existing().userUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isAdmin() || existing().userUid == request.auth.uid);
+      allow delete: if isValidId(conversationId) && (isAdmin() || (isSignedIn() && resource.data.userUid == request.auth.uid));
+
+      match /messages/{messageId} {
+        allow get: if isValidId(conversationId) && isValidId(messageId)
+          && (isAdmin() || (isSignedIn() && resource.data.userUid == request.auth.uid));
+        allow list: if isRootAdmin()
+          || (isSignedIn() && resource.data.userUid == request.auth.uid);
+        allow create: if isSignedIn() && isValidId(conversationId) && isValidId(messageId)
+          && isValidMemoAiMessage(incoming())
+          && incoming().id == messageId
+          && incoming().conversationId == conversationId
+          && incoming().userUid == request.auth.uid
+          && exists(/databases/$(database)/documents/memo_ai_conversations/$(conversationId))
+          && get(/databases/$(database)/documents/memo_ai_conversations/$(conversationId)).data.userUid == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(conversationId) && isValidId(messageId)
+          && (isAdmin() || (isSignedIn() && resource.data.userUid == request.auth.uid));
+      }
     }
 
     // --- Legacy MemoStore Collections (Protected / Admin Managed) ---

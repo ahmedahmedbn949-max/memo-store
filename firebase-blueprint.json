@@ -477,6 +477,89 @@
         "governorate", "rating", "quoteAr", "outcomeMetric", "sortOrder",
         "isActive", "isVerifiedPartner", "createdAt", "updatedAt"
       ]
+    },
+    "MemoAiConfig": {
+      "title": "MemoAiConfig",
+      "description": "Global Memo AI configuration, role toggles, selected model, retention policy, and plan limits.",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "merchantEnabled": { "type": "boolean" },
+        "affiliateEnabled": { "type": "boolean" },
+        "adminEnabled": { "type": "boolean" },
+        "model": { "type": "string", "enum": ["gemini-helium", "gemini-4-hydrogen", "gemini-3.5-flash-lite"] },
+        "retentionDays": { "type": "number", "minimum": 1, "maximum": 365 },
+        "plans": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["enabled", "merchantEnabled", "affiliateEnabled", "adminEnabled", "model", "retentionDays", "plans", "updatedAt"]
+    },
+    "MemoAiSubscription": {
+      "title": "MemoAiSubscription",
+      "description": "Admin-managed Memo AI subscription tier per user (Free/Pro/Premium).",
+      "type": "object",
+      "properties": {
+        "userUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userEmail": { "type": "string", "maxLength": 160 },
+        "userName": { "type": "string", "maxLength": 120 },
+        "planId": { "type": "string", "enum": ["free", "pro", "premium"] },
+        "status": { "type": "string", "enum": ["active", "suspended", "expired"] },
+        "expiresAt": { "type": "string", "maxLength": 40 },
+        "note": { "type": "string", "maxLength": 300 },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userUid", "userEmail", "userName", "planId", "status", "expiresAt", "note", "updatedByUid", "createdAt", "updatedAt"]
+    },
+    "MemoAiUsage": {
+      "title": "MemoAiUsage",
+      "description": "Monotonic Memo AI usage counters per user for daily and monthly limits.",
+      "type": "object",
+      "properties": {
+        "userUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userRole": { "type": "string", "enum": ["admin", "merchant", "affiliate", "pending"] },
+        "planId": { "type": "string", "enum": ["free", "pro", "premium"] },
+        "dailyDate": { "type": "string", "maxLength": 10 },
+        "dailyCount": { "type": "number", "minimum": 0 },
+        "monthlyKey": { "type": "string", "maxLength": 7 },
+        "monthlyCount": { "type": "number", "minimum": 0 },
+        "totalCount": { "type": "number", "minimum": 0 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userUid", "userRole", "planId", "dailyDate", "dailyCount", "monthlyKey", "monthlyCount", "totalCount", "updatedAt"]
+    },
+    "MemoAiConversation": {
+      "title": "MemoAiConversation",
+      "description": "Private Memo AI conversation metadata owned by a single user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userRole": { "type": "string", "enum": ["admin", "merchant", "affiliate", "pending"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "messageCount": { "type": "number", "minimum": 0 },
+        "lastMessagePreview": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userUid", "userRole", "title", "messageCount", "lastMessagePreview", "createdAt", "updatedAt"]
+    },
+    "MemoAiMessage": {
+      "title": "MemoAiMessage",
+      "description": "Individual message inside a user-owned Memo AI conversation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "conversationId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "sender": { "type": "string", "enum": ["user", "assistant"] },
+        "content": { "type": "string", "minLength": 1, "maxLength": 12000 },
+        "model": { "type": "string", "maxLength": 60 },
+        "isError": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "conversationId", "userUid", "sender", "content", "model", "isError", "createdAt"]
     }
   },
   "firestore": {
@@ -503,6 +586,11 @@
     "/affiliate_referrals/{referredUid}": { "schema": "AffiliateReferral", "description": "Affiliate referral attributions and admin-approved rewards." },
     "/platform_referral_config/{configId}": { "schema": "PlatformReferralConfig", "description": "Admin-managed referral program settings." },
     "/support_tickets/{ticketId}": { "schema": "SupportTicket", "description": "Support tickets and admin responses." },
-    "/platform_testimonials/{testimonialId}": { "schema": "PlatformTestimonial", "description": "Public merchant and affiliate reviews managed by admin." }
+    "/platform_testimonials/{testimonialId}": { "schema": "PlatformTestimonial", "description": "Public merchant and affiliate reviews managed by admin." },
+    "/memo_ai_config/{configId}": { "schema": "MemoAiConfig", "description": "Global Memo AI configuration and plans." },
+    "/memo_ai_subscriptions/{userId}": { "schema": "MemoAiSubscription", "description": "User Memo AI subscription tiers (admin-managed)." },
+    "/memo_ai_usage/{userId}": { "schema": "MemoAiUsage", "description": "Per-user monotonic Memo AI usage counters." },
+    "/memo_ai_conversations/{conversationId}": { "schema": "MemoAiConversation", "description": "User-owned Memo AI conversation headers." },
+    "/memo_ai_conversations/{conversationId}/messages/{messageId}": { "schema": "MemoAiMessage", "description": "Messages belonging to a Memo AI conversation." }
   }
 }

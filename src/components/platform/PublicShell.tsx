@@ -152,6 +152,7 @@ export function PublicFooter() {
               <li>{link('من نحن', '/about')}</li>
               <li>{link('كيف تعمل المنصة؟', '/how-it-works')}</li>
               <li>{link('تصفح المنتجات', '/products')}</li>
+              <li>{link('مساعد Memo AI', '/memo-ai')}</li>
             </ul>
           </div>
 
