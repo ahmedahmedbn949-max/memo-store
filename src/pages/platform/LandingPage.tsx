@@ -417,37 +417,60 @@ export function LandingPage() {
       case 'commission_example':
         return (
           <section key="commission_example" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center ds-card p-6 sm:p-10">
-              <div className="lg:col-span-5 space-y-4">
-                <p className="text-xs font-bold text-[#7657E8]">نظام العمولات</p>
-                <h2 className="text-2xl sm:text-3xl font-extrabold text-[#26324B] leading-tight">
-                  تقسيم مالي واضح لكل عملية بيع
-                </h2>
-                <p className="text-sm text-[#55607A] leading-relaxed">
-                  يقترح التاجر عمولة المسوق، وتراجع الإدارة السعر النهائي وتحدد حصة المنصة. تُحفظ نسخة من القيم داخل كل طلب بحيث لا تتغير عمولة الطلبات السابقة عند تعديل سعر المنتج لاحقاً.
-                </p>
+            <div className="ds-card p-6 sm:p-10 space-y-8">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+                <div className="lg:col-span-5 space-y-3.5">
+                  <p className="text-xs font-bold text-[#7657E8]">نظام العمولات ببساطة</p>
+                  <h2 className="text-2xl sm:text-3xl font-extrabold text-[#20254A] leading-tight text-balance">
+                    الفلوس بتتقسم إزاي في كل بيعة؟
+                  </h2>
+                  <p className="text-sm text-[#55607A] leading-[1.85]">
+                    التاجر بيحط سعر المنتج وبيقترح عمولة المسوّق، والإدارة بتراجع السعر وتعتمد العمولة وحصة المنصة قبل ما المنتج ينزل. وأول ما تسجّل أوردر، السعر والعمولة بيتثبّتوا عليه — يعني لو سعر المنتج اتغيّر بعدين، حقك في الطلبات القديمة محفوظ زي ما هو.
+                  </p>
+                </div>
+
+                <div className="lg:col-span-7 grid grid-cols-2 sm:grid-cols-4 gap-3.5 sm:gap-4">
+                  <div className="p-4 rounded-2xl bg-[#F7F8FF] border border-[#E7EAF3]">
+                    <p className="text-xs text-[#7B849A] font-semibold">سعر البيع</p>
+                    <p className="text-2xl font-extrabold text-[#26324B] mt-2 font-mono-num tabular-nums">1,000</p>
+                    <p className="text-xs text-[#7B849A] mt-1">ج.م اللي العميل بيدفعه</p>
+                  </div>
+                  <div className="p-4 rounded-2xl bg-[#E8F7F0] border border-[#16A36A]/25">
+                    <p className="text-xs text-[#16A36A] font-bold">عمولة المسوّق</p>
+                    <p className="text-2xl font-extrabold text-[#16A36A] mt-2 font-mono-num tabular-nums">100</p>
+                    <p className="text-xs text-[#55607A] mt-1">ج.م مكسبك في القطعة</p>
+                  </div>
+                  <div className="p-4 rounded-2xl bg-[#F2EEFD] border border-[#7657E8]/25">
+                    <p className="text-xs text-[#7657E8] font-bold">حصة المنصة</p>
+                    <p className="text-2xl font-extrabold text-[#7657E8] mt-2 font-mono-num tabular-nums">50</p>
+                    <p className="text-xs text-[#55607A] mt-1">ج.م للتشغيل والمتابعة</p>
+                  </div>
+                  <div className="p-4 rounded-2xl bg-[#EEF0FD] border border-[#3346D3]/22">
+                    <p className="text-xs text-[#3346D3] font-bold">صافي التاجر</p>
+                    <p className="text-2xl font-extrabold text-[#3346D3] mt-2 font-mono-num tabular-nums">850</p>
+                    <p className="text-xs text-[#55607A] mt-1">ج.م قبل الشحن</p>
+                  </div>
+                </div>
               </div>
 
-              <div className="lg:col-span-7 grid grid-cols-2 sm:grid-cols-4 gap-4">
-                <div className="p-4 rounded-2xl bg-[#F7F8FF] border border-[#E7EAF3]">
-                  <p className="text-xs text-[#7B849A] font-semibold">سعر البيع</p>
-                  <p className="text-2xl font-extrabold text-[#26324B] mt-2 font-mono-num tabular-nums">1,000</p>
-                  <p className="text-xs text-[#7B849A] mt-1">ج.م للعميل</p>
+              <div className="pt-6 border-t border-[#E7EAF3] grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div className="space-y-1.5">
+                  <h3 className="text-sm font-bold text-[#20254A]">إزاي الطلب بيتحسب باسمك؟</h3>
+                  <p className="text-xs sm:text-[13px] text-[#55607A] leading-[1.8]">
+                    مش محتاج روابط إحالة تضيع منك. أول ما تجيب عميل، بتسجّل بياناته من حسابك مباشرة، والأوردر والعمولة بيتنسبوا ليك أوتوماتيك.
+                  </p>
                 </div>
-                <div className="p-4 rounded-2xl bg-[#E8F7F0] border border-[#16A36A]/25">
-                  <p className="text-xs text-[#16A36A] font-bold">عمولة المسوق</p>
-                  <p className="text-2xl font-extrabold text-[#16A36A] mt-2 font-mono-num tabular-nums">100</p>
-                  <p className="text-xs text-[#55607A] mt-1">ج.م مستقل</p>
+                <div className="space-y-1.5">
+                  <h3 className="text-sm font-bold text-[#20254A]">إمتى عمولتك بتنزل وتسحبها؟</h3>
+                  <p className="text-xs sm:text-[13px] text-[#55607A] leading-[1.8]">
+                    بعد ما الطلب يتسلّم للعميل والفلوس تتحصّل، عمولتك بتبقى متاحة للسحب فوراً على محفظة الموبايل (فودافون كاش وغيرها) أو حسابك البنكي.
+                  </p>
                 </div>
-                <div className="p-4 rounded-2xl bg-[#F2EEFD] border border-[#7657E8]/25">
-                  <p className="text-xs text-[#7657E8] font-bold">حصة المنصة</p>
-                  <p className="text-2xl font-extrabold text-[#7657E8] mt-2 font-mono-num tabular-nums">50</p>
-                  <p className="text-xs text-[#55607A] mt-1">ج.م مستقل</p>
-                </div>
-                <div className="p-4 rounded-2xl bg-[#EEF0FD] border border-[#3346D3]/22">
-                  <p className="text-xs text-[#3346D3] font-bold">مستحق التاجر</p>
-                  <p className="text-2xl font-extrabold text-[#3346D3] mt-2 font-mono-num tabular-nums">850</p>
-                  <p className="text-xs text-[#55607A] mt-1">ج.م قبل الشحن</p>
+                <div className="space-y-1.5">
+                  <h3 className="text-sm font-bold text-[#20254A]">لو الطلب اتلغى أو رجع؟</h3>
+                  <p className="text-xs sm:text-[13px] text-[#55607A] leading-[1.8]">
+                    مفيش عمولة بتتحسب على الطلبات الملغية أو المرتجعة، وكل حركة مالية بتتسجّل بوضوح في دفتر الحساب عشان حق التاجر والمسوّق يبقى محفوظ.
+                  </p>
                 </div>
               </div>
             </div>

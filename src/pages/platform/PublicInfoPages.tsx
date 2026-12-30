@@ -93,6 +93,15 @@ export function HowItWorksPage() {
         ))}
       </div>
 
+      <div className="ds-card p-6 sm:p-8 bg-[#F7F8FF] space-y-3">
+        <p className="text-xs font-bold text-[#7657E8]">بالمصري وببساطة</p>
+        <h2 className="text-xl font-extrabold text-[#20254A]">نظام العمولات في كلمتين</h2>
+        <p className="text-sm text-[#55607A] leading-[1.9]">
+          مثلاً لو منتج سعره <strong className="text-[#20254A] tabular-nums">1,000 جنيه</strong>: عمولة المسوّق <strong className="text-[#16A36A] tabular-nums">100 جنيه</strong>، وحصة المنصة <strong className="text-[#7657E8] tabular-nums">50 جنيه</strong>، وصافي التاجر <strong className="text-[#3346D3] tabular-nums">850 جنيه</strong> قبل الشحن.
+          أول ما تسجّل الأوردر من حسابك، النسب دي بتتثبّت عليه وما بتتغيرش حتى لو السعر اتعدّل بعد كده. وبعد ما العميل يستلم وتتحصّل الفلوس، تقدر تسحب عمولتك على محفظتك أو حسابك البنكي — ولو الطلب اتلغى أو رجع مفيش عمولة بتتحسب.
+        </p>
+      </div>
+
       <div className="flex flex-wrap gap-3">
         <button
           type="button"
