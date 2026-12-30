@@ -34,6 +34,7 @@ import type {
   PlatformConfig,
   PlatformBanner,
   PlatformHomepageConfig,
+  PlatformTestimonial,
   ProductStatus,
   ReferralConfig,
   ReferralStatus,
@@ -1141,6 +1142,7 @@ export const DEFAULT_HOMEPAGE_SECTION_ORDER: HomepageSectionKey[] = [
   'featured_products',
   'bestsellers',
   'newest',
+  'testimonials',
   'role_split',
 ];
 
@@ -1156,6 +1158,7 @@ export const DEFAULT_HOMEPAGE_CONFIG: PlatformHomepageConfig = {
     featured_products: true,
     bestsellers: true,
     newest: true,
+    testimonials: true,
     role_split: true,
   },
   featuredProductIds: [],
@@ -1699,3 +1702,310 @@ export async function markAllNotificationsRead(notificationIds: string[]) {
     handleFirestoreError(err, OperationType.UPDATE, 'notifications[bulk_read]');
   }
 }
+
+export const STARTER_TESTIMONIALS: Array<
+  Pick<
+    PlatformTestimonial,
+    'authorName' | 'authorRole' | 'businessOrChannel' | 'governorate' | 'rating' | 'quoteAr' | 'outcomeMetric'
+  >
+> = [
+  {
+    authorName: 'محمود عبد الله',
+    authorRole: 'merchant',
+    businessOrChannel: 'متجر النور لإكسسوارات الموبايل',
+    governorate: 'القاهرة',
+    rating: 5,
+    quoteAr:
+      'المنصة وفّرت علينا ميزانية الإعلانات الممولة بالكامل؛ بمجرد اعتماد منتجاتنا ورفع الصور والفيديوهات بدأ المسوقون المعتمدون في تسجيل طلبات مؤكدة يومياً، وكل حركة شحن ومستحق مالي واضحة أمامنا في الدفتر.',
+    outcomeMetric: 'توفير تكلفة الإعلانات وزيادة المبيعات',
+  },
+  {
+    authorName: 'سارة حسن',
+    authorRole: 'affiliate',
+    businessOrChannel: 'تسويق عبر فيسبوك وإنستجرام',
+    governorate: 'الإسكندرية',
+    rating: 5,
+    quoteAr:
+      'أهم ميزة بالنسبة لي إن العمولة تُنسب مباشرة لحسابي عند تسجيل الطلب بدون قلق من ضياع روابط التتبع، والمكتبة التسويقية الجاهزة اختصرت وقت تجهيز المحتوى بشكل كبير.',
+    outcomeMetric: 'متابعة لحظية لكل طلب وعمولة',
+  },
+  {
+    authorName: 'خالد الشريف',
+    authorRole: 'merchant',
+    businessOrChannel: 'مصنع الشريف للأدوات المنزلية',
+    governorate: 'الجيزة',
+    rating: 5,
+    quoteAr:
+      'طريقة مراجعة الإدارة للسعر والعمولة قبل النشر تحمي التاجر والمسوق معاً، والتسويات المالية المنتظمة خلتنا نوسّع خطوط الإنتاج بثقة ونعتمد على المنصة كقناة بيع رئيسية.',
+    outcomeMetric: 'تسويات مالية واضحة ودقيقة',
+  },
+  {
+    authorName: 'كريم مجدي',
+    authorRole: 'affiliate',
+    businessOrChannel: 'حملات تيك توك وواتساب',
+    governorate: 'المنصورة',
+    rating: 5,
+    quoteAr:
+      'كنت أواجه مشاكل كثيرة في المنصات الأخرى بسبب عدم وضوح حالة الشحن والعمولات المعلقة. هنا أرى كل طلب منذ تسجيله حتى التحصيل وإتاحة الرصيد للسحب بدون أي لبس.',
+    outcomeMetric: 'شفافية كاملة في الأرباح والسحب',
+  },
+  {
+    authorName: 'هدى إبراهيم',
+    authorRole: 'merchant',
+    businessOrChannel: 'براند لمسة للملابس الكاجوال',
+    governorate: 'طنطا',
+    rating: 4,
+    quoteAr:
+      'وجود خيار شحن التاجر أو شحن المنصة مرن جداً وساعدنا على الوصول لمحافظات الصعيد والدلتا بسهولة. لوحة التاجر مرتبة وتعرض حالة كل شحنة والمرتجعات بدقة.',
+    outcomeMetric: 'تغطية أوسع لـ 27 محافظة',
+  },
+  {
+    authorName: 'عمر فتحي',
+    authorRole: 'affiliate',
+    businessOrChannel: 'إدارة صفحات بيع إلكترونية',
+    governorate: 'الزقازيق',
+    rating: 5,
+    quoteAr:
+      'تنوع الأقسام بين الإلكترونيات والإكسسوارات والملابس سمح لي باختيار المنتجات الأنسب لجمهوري، والدعم الفني يرد بسرعة عند وجود أي استفسار بخصوص الطلبات أو التحويلات.',
+    outcomeMetric: 'تنوع المنتجات وسرعة الدعم',
+  },
+];
+
+export async function submitPartnerTestimonial(params: {
+  authorUid: string;
+  authorName: string;
+  authorRole: 'merchant' | 'affiliate';
+  businessOrChannel: string;
+  governorate: string;
+  rating: number;
+  quoteAr: string;
+  outcomeMetric?: string;
+}): Promise<string> {
+  const name = clamp(params.authorName, 100);
+  const quote = clamp(params.quoteAr, 600);
+  if (name.length < 2) {
+    throw new Error('يرجى إدخال الاسم بشكل صحيح.');
+  }
+  if (quote.length < 10) {
+    throw new Error('يرجى كتابة رأيك في المنصة (10 أحرف على الأقل).');
+  }
+  const rating = Math.min(5, Math.max(1, Math.round(Number(params.rating) || 5)));
+  const ref = doc(collection(db, 'platform_testimonials'));
+  try {
+    await setDoc(ref, {
+      id: ref.id,
+      authorUid: params.authorUid,
+      authorName: name,
+      authorRole: params.authorRole,
+      businessOrChannel: clamp(params.businessOrChannel, 120),
+      governorate: clamp(params.governorate, 60),
+      rating,
+      quoteAr: quote,
+      outcomeMetric: clamp(params.outcomeMetric || '', 80),
+      sortOrder: 100,
+      isActive: false,
+      isVerifiedPartner: true,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return ref.id;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `platform_testimonials/${ref.id}`);
+  }
+}
+
+export async function adminSaveTestimonial(params: {
+  testimonialId?: string;
+  authorName: string;
+  authorRole: 'merchant' | 'affiliate';
+  businessOrChannel: string;
+  governorate: string;
+  rating: number;
+  quoteAr: string;
+  outcomeMetric: string;
+  sortOrder: number;
+  isActive: boolean;
+  isVerifiedPartner: boolean;
+  adminUid: string;
+  adminEmail: string;
+}): Promise<string> {
+  const authorName = clamp(params.authorName, 100);
+  const quoteAr = clamp(params.quoteAr, 600);
+  if (authorName.length < 2) throw new Error('يرجى إدخال اسم التاجر أو المسوق (حرفان على الأقل).');
+  if (quoteAr.length < 10) throw new Error('يرجى إدخال نص الرأي (10 أحرف على الأقل).');
+
+  const isEdit = Boolean(params.testimonialId);
+  const ref = isEdit
+    ? doc(db, 'platform_testimonials', params.testimonialId!)
+    : doc(collection(db, 'platform_testimonials'));
+
+  const batch = writeBatch(db);
+  const data: Record<string, unknown> = {
+    authorName,
+    authorRole: params.authorRole,
+    businessOrChannel: clamp(params.businessOrChannel, 120),
+    governorate: clamp(params.governorate, 60),
+    rating: Math.min(5, Math.max(1, Math.round(Number(params.rating) || 5))),
+    quoteAr,
+    outcomeMetric: clamp(params.outcomeMetric, 80),
+    sortOrder: Math.max(0, Math.min(1000, Math.round(Number(params.sortOrder) || 0))),
+    isActive: Boolean(params.isActive),
+    isVerifiedPartner: Boolean(params.isVerifiedPartner),
+    updatedAt: serverTimestamp(),
+  };
+
+  if (isEdit) {
+    batch.update(ref, data);
+  } else {
+    batch.set(ref, {
+      ...data,
+      id: ref.id,
+      authorUid: params.adminUid,
+      createdAt: serverTimestamp(),
+    });
+  }
+
+  appendAuditLog(
+    batch,
+    params.adminUid,
+    params.adminEmail,
+    'admin',
+    isEdit ? 'testimonial_updated' : 'testimonial_created',
+    'platform_testimonial',
+    ref.id,
+    `${isEdit ? 'تعديل' : 'إضافة'} رأي (${params.authorRole}): ${authorName}`
+  );
+
+  try {
+    await batch.commit();
+    return ref.id;
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      isEdit ? OperationType.UPDATE : OperationType.CREATE,
+      `platform_testimonials/${ref.id}`
+    );
+  }
+}
+
+export async function adminToggleTestimonialActive(params: {
+  testimonial: PlatformTestimonial;
+  isActive: boolean;
+  adminUid: string;
+  adminEmail: string;
+}) {
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'platform_testimonials', params.testimonial.id), {
+    isActive: Boolean(params.isActive),
+    updatedAt: serverTimestamp(),
+  });
+  appendAuditLog(
+    batch,
+    params.adminUid,
+    params.adminEmail,
+    'admin',
+    'testimonial_visibility',
+    'platform_testimonial',
+    params.testimonial.id,
+    `${params.isActive ? 'نشر' : 'إخفاء'} رأي: ${params.testimonial.authorName}`
+  );
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `platform_testimonials/${params.testimonial.id}`);
+  }
+}
+
+export async function adminReorderTestimonials(params: {
+  orderedIds: string[];
+  adminUid: string;
+  adminEmail: string;
+}) {
+  if (params.orderedIds.length === 0) return;
+  const batch = writeBatch(db);
+  params.orderedIds.slice(0, 100).forEach((id, idx) => {
+    batch.update(doc(db, 'platform_testimonials', id), {
+      sortOrder: idx,
+      updatedAt: serverTimestamp(),
+    });
+  });
+  appendAuditLog(
+    batch,
+    params.adminUid,
+    params.adminEmail,
+    'admin',
+    'testimonial_reordered',
+    'platform_testimonial',
+    params.orderedIds[0],
+    `إعادة ترتيب ${params.orderedIds.length} رأي`
+  );
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, 'platform_testimonials[reorder]');
+  }
+}
+
+export async function adminDeleteTestimonial(params: {
+  testimonial: PlatformTestimonial;
+  adminUid: string;
+  adminEmail: string;
+}) {
+  const batch = writeBatch(db);
+  batch.delete(doc(db, 'platform_testimonials', params.testimonial.id));
+  appendAuditLog(
+    batch,
+    params.adminUid,
+    params.adminEmail,
+    'admin',
+    'testimonial_deleted',
+    'platform_testimonial',
+    params.testimonial.id,
+    `حذف رأي: ${params.testimonial.authorName}`
+  );
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `platform_testimonials/${params.testimonial.id}`);
+  }
+}
+
+export async function adminSeedStarterTestimonials(adminUid: string, adminEmail: string) {
+  const ts = serverTimestamp();
+  const batch = writeBatch(db);
+  STARTER_TESTIMONIALS.forEach((item, idx) => {
+    const id = `starter-testimonial-${idx + 1}`;
+    batch.set(doc(db, 'platform_testimonials', id), {
+      id,
+      authorUid: adminUid,
+      authorName: clamp(item.authorName, 100),
+      authorRole: item.authorRole,
+      businessOrChannel: clamp(item.businessOrChannel, 120),
+      governorate: clamp(item.governorate, 60),
+      rating: item.rating,
+      quoteAr: clamp(item.quoteAr, 600),
+      outcomeMetric: clamp(item.outcomeMetric, 80),
+      sortOrder: idx,
+      isActive: true,
+      isVerifiedPartner: true,
+      createdAt: ts,
+      updatedAt: ts,
+    });
+  });
+  appendAuditLog(
+    batch,
+    adminUid,
+    adminEmail,
+    'admin',
+    'testimonials_seeded',
+    'platform_testimonial',
+    'starter-batch',
+    `إضافة ${STARTER_TESTIMONIALS.length} آراء تجريبية قابلة للتعديل`
+  );
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'platform_testimonials[seed]');
+  }
+}
+

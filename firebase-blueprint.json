@@ -451,6 +451,32 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "userUid", "userName", "userEmail", "userRole", "subject", "category", "message", "status", "adminReply", "createdAt", "updatedAt"]
+    },
+    "PlatformTestimonial": {
+      "title": "PlatformTestimonial",
+      "description": "Public non-PII testimonials and reviews from approved merchants and affiliate marketers.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "authorRole": { "type": "string", "enum": ["merchant", "affiliate"] },
+        "businessOrChannel": { "type": "string", "maxLength": 120 },
+        "governorate": { "type": "string", "maxLength": 60 },
+        "rating": { "type": "number", "minimum": 1, "maximum": 5 },
+        "quoteAr": { "type": "string", "minLength": 10, "maxLength": 600 },
+        "outcomeMetric": { "type": "string", "maxLength": 80 },
+        "sortOrder": { "type": "number", "minimum": 0, "maximum": 1000 },
+        "isActive": { "type": "boolean" },
+        "isVerifiedPartner": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "authorUid", "authorName", "authorRole", "businessOrChannel",
+        "governorate", "rating", "quoteAr", "outcomeMetric", "sortOrder",
+        "isActive", "isVerifiedPartner", "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -476,6 +502,7 @@
     "/affiliate_referral_codes/{code}": { "schema": "AffiliateReferralCode", "description": "Non-PII referral code lookup." },
     "/affiliate_referrals/{referredUid}": { "schema": "AffiliateReferral", "description": "Affiliate referral attributions and admin-approved rewards." },
     "/platform_referral_config/{configId}": { "schema": "PlatformReferralConfig", "description": "Admin-managed referral program settings." },
-    "/support_tickets/{ticketId}": { "schema": "SupportTicket", "description": "Support tickets and admin responses." }
+    "/support_tickets/{ticketId}": { "schema": "SupportTicket", "description": "Support tickets and admin responses." },
+    "/platform_testimonials/{testimonialId}": { "schema": "PlatformTestimonial", "description": "Public merchant and affiliate reviews managed by admin." }
   }
 }

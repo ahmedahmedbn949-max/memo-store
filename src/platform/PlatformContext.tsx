@@ -28,6 +28,7 @@ import type {
   PlatformConfig,
   PlatformHomepageConfig,
   PlatformNotification,
+  PlatformTestimonial,
   PlatformUser,
   ProductMedia,
   ReferralConfig,
@@ -70,6 +71,9 @@ interface PlatformContextValue {
   publicBanners: PlatformBanner[];
   bannersLoaded: boolean;
   adminBanners: PlatformBanner[];
+  publicTestimonials: PlatformTestimonial[];
+  testimonialsLoaded: boolean;
+  adminTestimonials: PlatformTestimonial[];
   // Data slices (strictly scoped by RBAC in Firestore listeners)
   publicProducts: MvProduct[];
   merchants: Merchant[];
@@ -119,6 +123,9 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   const [publicBanners, setPublicBanners] = useState<PlatformBanner[]>([]);
   const [bannersLoaded, setBannersLoaded] = useState(false);
   const [adminBanners, setAdminBanners] = useState<PlatformBanner[]>([]);
+  const [publicTestimonials, setPublicTestimonials] = useState<PlatformTestimonial[]>([]);
+  const [testimonialsLoaded, setTestimonialsLoaded] = useState(false);
+  const [adminTestimonials, setAdminTestimonials] = useState<PlatformTestimonial[]>([]);
 
   const [publicProducts, setPublicProducts] = useState<MvProduct[]>([]);
   const [adminProducts, setAdminProducts] = useState<MvProduct[]>([]);
@@ -229,6 +236,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         setAffiliates([]);
         setAdminProducts([]);
         setAdminBanners([]);
+        setAdminTestimonials([]);
         setMerchantProducts([]);
         setProductMedia([]);
         setSavedProducts([]);
@@ -355,12 +363,28 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       }
     );
 
+    const unsubPubTestimonials = onSnapshot(
+      query(collection(db, 'platform_testimonials'), where('isActive', '==', true), limit(50)),
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ ...(d.data() as Omit<PlatformTestimonial, 'id'>), id: d.id }))
+          .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+        setPublicTestimonials(list);
+        setTestimonialsLoaded(true);
+      },
+      (err) => {
+        setTestimonialsLoaded(true);
+        logFirestoreError(err, OperationType.LIST, 'platform_testimonials[public]');
+      }
+    );
+
     return () => {
       unsubCfg();
       unsubPubProds();
       unsubHomeCfg();
       unsubPubBanners();
       unsubRefCfg();
+      unsubPubTestimonials();
     };
   }, []);
 
@@ -508,6 +532,19 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
           query(collection(db, 'affiliate_links'), limit(300)),
           (s) => setAffiliateLinks(sortByCreatedDesc(s.docs.map((d) => ({ ...(d.data() as Omit<AffiliateLink, 'id'>), id: d.id })))),
           (e) => logFirestoreError(e, OperationType.LIST, 'affiliate_links[admin]')
+        ),
+        onSnapshot(
+          query(collection(db, 'platform_testimonials'), limit(100)),
+          (s) =>
+            setAdminTestimonials(
+              s.docs
+                .map((d) => ({ ...(d.data() as Omit<PlatformTestimonial, 'id'>), id: d.id }))
+                .sort((a, b) => {
+                  if (a.isActive !== b.isActive) return a.isActive ? 1 : -1;
+                  return (a.sortOrder ?? 0) - (b.sortOrder ?? 0);
+                })
+            ),
+          (e) => logFirestoreError(e, OperationType.LIST, 'platform_testimonials[admin]')
         )
       );
     } else if (merchantProfile) {
@@ -625,6 +662,9 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     publicBanners,
     bannersLoaded,
     adminBanners,
+    publicTestimonials,
+    testimonialsLoaded,
+    adminTestimonials,
     publicProducts,
     merchants,
     affiliates,

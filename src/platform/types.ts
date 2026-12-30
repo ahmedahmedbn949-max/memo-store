@@ -328,6 +328,7 @@ export type HomepageSectionKey =
   | 'featured_products'
   | 'bestsellers'
   | 'newest'
+  | 'testimonials'
   | 'role_split';
 
 export interface PlatformBanner {
@@ -417,3 +418,21 @@ export interface SupportTicket {
   createdAt?: FirestoreTimestampLike;
   updatedAt?: FirestoreTimestampLike;
 }
+
+export interface PlatformTestimonial {
+  id: string;
+  authorUid: string;
+  authorName: string;
+  authorRole: 'merchant' | 'affiliate';
+  businessOrChannel: string;
+  governorate: string;
+  rating: number;
+  quoteAr: string;
+  outcomeMetric: string;
+  sortOrder: number;
+  isActive: boolean;
+  isVerifiedPartner: boolean;
+  createdAt?: FirestoreTimestampLike;
+  updatedAt?: FirestoreTimestampLike;
+}
+

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Store, TrendingUp } from 'lucide-react';
 import { BrandLogo, BrandLogoMark } from '../../components/platform/BrandLogo';
 import { ApprovalStatusLabel } from '../../components/platform/StatusLabel';
+import { AuthTestimonialsStrip } from '../../components/platform/TestimonialsSection';
 import { EGYPT_GOVERNORATES } from '../../platform/constants';
 import { recordPendingAffiliateReferral, submitAffiliateApplication, submitMerchantApplication } from '../../platform/operations';
 import { usePlatform } from '../../platform/PlatformContext';
@@ -70,8 +71,8 @@ export function LoginPage() {
   }
 
   return (
-    <div className="max-w-4xl mx-auto px-4 py-14 sm:py-20">
-      <div className="grid grid-cols-1 md:grid-cols-12 rounded-[18px] overflow-hidden border border-[#E7EAF3] shadow-[0_18px_48px_rgba(32,37,74,0.12)] bg-white">
+    <div className="max-w-5xl mx-auto px-4 py-14 sm:py-16 space-y-12">
+      <div className="max-w-4xl mx-auto grid grid-cols-1 md:grid-cols-12 rounded-[18px] overflow-hidden border border-[#E7EAF3] shadow-[0_18px_48px_rgba(32,37,74,0.12)] bg-white">
         {/* Premium Deep Indigo Brand Panel */}
         <div className="md:col-span-6 ds-gradient-indigo p-8 sm:p-10 text-white flex flex-col justify-between gap-8">
           <BrandLogo variant="full" theme="dark" idPrefix="login-panel" />
@@ -129,6 +130,8 @@ export function LoginPage() {
           </div>
         </div>
       </div>
+
+      <AuthTestimonialsStrip role="all" limit={2} />
     </div>
   );
 }
@@ -136,47 +139,51 @@ export function LoginPage() {
 export function RegisterPage() {
   const { navigate } = usePlatform();
   return (
-    <div className="max-w-3xl mx-auto px-4 py-16 space-y-8">
-      <div className="text-center space-y-3">
-        <BrandLogoMark size={44} className="mx-auto" idPrefix="reg-mark" />
-        <p className="text-xs font-bold text-[#7657E8]">إنشاء حساب جديد</p>
-        <h1 className="text-3xl font-extrabold text-[#20254A]">اختر نوع حسابك للبدء</h1>
-        <p className="text-sm text-[#55607A]">تخضع حسابات التجار والمسوقين لمراجعة الإدارة قبل التفعيل.</p>
-      </div>
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div className="ds-card-interactive p-7 space-y-4">
-          <div className="w-11 h-11 rounded-2xl bg-[#EEF0FD] text-[#3346D3] flex items-center justify-center">
-            <Store className="w-5 h-5" />
-          </div>
-          <h2 className="text-xl font-bold text-[#26324B]">حساب تاجر / مصنع</h2>
-          <p className="text-sm text-[#55607A] leading-relaxed">
-            لأصحاب المتاجر والشركات والمصانع الراغبين في عرض منتجاتهم للمسوقين المعتمدين وإدارة الشحن والتسويات.
-          </p>
-          <button
-            type="button"
-            onClick={() => navigate('/join-merchant')}
-            className="w-full py-2.5 text-sm ds-btn-primary cursor-pointer"
-          >
-            ابدأ كتاجر
-          </button>
+    <div className="max-w-6xl mx-auto px-4 py-14 sm:py-16 space-y-14">
+      <div className="max-w-3xl mx-auto space-y-8">
+        <div className="text-center space-y-3">
+          <BrandLogoMark size={44} className="mx-auto" idPrefix="reg-mark" />
+          <p className="text-xs font-bold text-[#7657E8]">إنشاء حساب جديد</p>
+          <h1 className="text-3xl font-extrabold text-[#20254A]">اختر نوع حسابك للبدء</h1>
+          <p className="text-sm text-[#55607A]">تخضع حسابات التجار والمسوقين لمراجعة الإدارة قبل التفعيل.</p>
         </div>
-        <div className="ds-card-interactive p-7 space-y-4">
-          <div className="w-11 h-11 rounded-2xl bg-[#F2EEFD] text-[#7657E8] flex items-center justify-center">
-            <TrendingUp className="w-5 h-5" />
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="ds-card-interactive p-7 space-y-4">
+            <div className="w-11 h-11 rounded-2xl bg-[#EEF0FD] text-[#3346D3] flex items-center justify-center">
+              <Store className="w-5 h-5" />
+            </div>
+            <h2 className="text-xl font-bold text-[#26324B]">حساب تاجر / مصنع</h2>
+            <p className="text-sm text-[#55607A] leading-relaxed">
+              لأصحاب المتاجر والشركات والمصانع الراغبين في عرض منتجاتهم للمسوقين المعتمدين وإدارة الشحن والتسويات.
+            </p>
+            <button
+              type="button"
+              onClick={() => navigate('/join-merchant')}
+              className="w-full py-2.5 text-sm ds-btn-primary cursor-pointer"
+            >
+              ابدأ كتاجر
+            </button>
           </div>
-          <h2 className="text-xl font-bold text-[#26324B]">حساب مسوق بالعمولة</h2>
-          <p className="text-sm text-[#55607A] leading-relaxed">
-            للمسوقين الراغبين في تسويق المنتجات المعتمدة وتسجيل الطلبات مباشرة باسم حسابهم وسحب أرباحهم.
-          </p>
-          <button
-            type="button"
-            onClick={() => navigate('/join-affiliate')}
-            className="w-full py-2.5 text-sm ds-btn-violet cursor-pointer"
-          >
-            ابدأ كمسوق
-          </button>
+          <div className="ds-card-interactive p-7 space-y-4">
+            <div className="w-11 h-11 rounded-2xl bg-[#F2EEFD] text-[#7657E8] flex items-center justify-center">
+              <TrendingUp className="w-5 h-5" />
+            </div>
+            <h2 className="text-xl font-bold text-[#26324B]">حساب مسوق بالعمولة</h2>
+            <p className="text-sm text-[#55607A] leading-relaxed">
+              للمسوقين الراغبين في تسويق المنتجات المعتمدة وتسجيل الطلبات مباشرة باسم حسابهم وسحب أرباحهم.
+            </p>
+            <button
+              type="button"
+              onClick={() => navigate('/join-affiliate')}
+              className="w-full py-2.5 text-sm ds-btn-violet cursor-pointer"
+            >
+              ابدأ كمسوق
+            </button>
+          </div>
         </div>
       </div>
+
+      <AuthTestimonialsStrip role="all" limit={6} />
     </div>
   );
 }
@@ -197,22 +204,26 @@ export function JoinMerchantPage() {
 
   if (!user) {
     return (
-      <div className="max-w-lg mx-auto px-4 py-16 text-center space-y-5">
-        <div className="ds-card p-8 space-y-4">
-          <p className="text-xs font-bold text-[#3346D3]">انضم كتاجر</p>
-          <h1 className="text-2xl font-extrabold text-[#26324B]">سجّل دخولك أولاً لتقديم طلب التاجر</h1>
-          <p className="text-sm text-[#55607A]">
-            سنربط ملف متجرك أو مصنعك بحساب Google الخاص بك لتتم مراجعته واعتماده من قبل الإدارة.
-          </p>
-          <button
-            type="button"
-            disabled={authBusy}
-            onClick={() => signInWithGoogle()}
-            className="w-full py-3 text-sm ds-btn-primary cursor-pointer"
-          >
-            {authBusy ? 'جارٍ الدخول...' : 'المتابعة عبر حساب Google'}
-          </button>
+      <div className="max-w-5xl mx-auto px-4 py-14 space-y-12">
+        <div className="max-w-lg mx-auto text-center space-y-5">
+          <div className="ds-card p-8 space-y-4">
+            <p className="text-xs font-bold text-[#3346D3]">انضم كتاجر</p>
+            <h1 className="text-2xl font-extrabold text-[#26324B]">سجّل دخولك أولاً لتقديم طلب التاجر</h1>
+            <p className="text-sm text-[#55607A]">
+              سنربط ملف متجرك أو مصنعك بحساب Google الخاص بك لتتم مراجعته واعتماده من قبل الإدارة.
+            </p>
+            <button
+              type="button"
+              disabled={authBusy}
+              onClick={() => signInWithGoogle()}
+              className="w-full py-3 text-sm ds-btn-primary cursor-pointer"
+            >
+              {authBusy ? 'جارٍ الدخول...' : 'المتابعة عبر حساب Google'}
+            </button>
+          </div>
         </div>
+
+        <AuthTestimonialsStrip role="merchant" limit={3} />
       </div>
     );
   }
@@ -341,6 +352,10 @@ export function JoinMerchantPage() {
           {saving ? 'جارٍ إرسال الطلب...' : 'إرسال طلب الانضمام كتاجر'}
         </button>
       </form>
+
+      <div className="pt-4">
+        <AuthTestimonialsStrip role="merchant" limit={2} />
+      </div>
     </div>
   );
 }
@@ -378,22 +393,26 @@ export function JoinAffiliatePage() {
 
   if (!user) {
     return (
-      <div className="max-w-lg mx-auto px-4 py-16 text-center space-y-5">
-        <div className="ds-card p-8 space-y-4">
-          <p className="text-xs font-bold text-[#7657E8]">انضم كمسوق</p>
-          <h1 className="text-2xl font-extrabold text-[#26324B]">سجّل دخولك أولاً لتقديم طلب المسوق</h1>
-          <p className="text-sm text-[#55607A]">
-            يُفعّل حساب المسوق بعد مراجعة وموافقة الإدارة قبل إتاحة تسجيل الطلبات.
-          </p>
-          <button
-            type="button"
-            disabled={authBusy}
-            onClick={() => signInWithGoogle()}
-            className="w-full py-3 text-sm ds-btn-primary cursor-pointer"
-          >
-            {authBusy ? 'جارٍ الدخول...' : 'المتابعة عبر حساب Google'}
-          </button>
+      <div className="max-w-5xl mx-auto px-4 py-14 space-y-12">
+        <div className="max-w-lg mx-auto text-center space-y-5">
+          <div className="ds-card p-8 space-y-4">
+            <p className="text-xs font-bold text-[#7657E8]">انضم كمسوق</p>
+            <h1 className="text-2xl font-extrabold text-[#26324B]">سجّل دخولك أولاً لتقديم طلب المسوق</h1>
+            <p className="text-sm text-[#55607A]">
+              يُفعّل حساب المسوق بعد مراجعة وموافقة الإدارة قبل إتاحة تسجيل الطلبات.
+            </p>
+            <button
+              type="button"
+              disabled={authBusy}
+              onClick={() => signInWithGoogle()}
+              className="w-full py-3 text-sm ds-btn-primary cursor-pointer"
+            >
+              {authBusy ? 'جارٍ الدخول...' : 'المتابعة عبر حساب Google'}
+            </button>
+          </div>
         </div>
+
+        <AuthTestimonialsStrip role="affiliate" limit={3} />
       </div>
     );
   }
@@ -523,6 +542,10 @@ export function JoinAffiliatePage() {
           {saving ? 'جارٍ إرسال الطلب...' : 'إرسال طلب الانضمام كمسوق'}
         </button>
       </form>
+
+      <div className="pt-4">
+        <AuthTestimonialsStrip role="affiliate" limit={2} />
+      </div>
     </div>
   );
 }

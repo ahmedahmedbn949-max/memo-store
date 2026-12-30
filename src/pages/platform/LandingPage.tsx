@@ -19,6 +19,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { MediaImage } from '../../components/platform/StatusLabel';
+import { TestimonialsSection } from '../../components/platform/TestimonialsSection';
 import { sanitizeBannerLink } from '../../platform/bannerStorage';
 import { BRAND_IMAGES, formatEGP, PLATFORM_SECTIONS, productMatchesSection } from '../../platform/constants';
 import { DEFAULT_HOMEPAGE_SECTION_ORDER } from '../../platform/operations';
@@ -665,6 +666,9 @@ export function LandingPage() {
             />
           </section>
         );
+
+      case 'testimonials':
+        return <TestimonialsSection key="testimonials" />;
 
       case 'role_split':
         return (

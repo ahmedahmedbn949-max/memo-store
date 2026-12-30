@@ -580,6 +580,33 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidPlatformTestimonial(data) {
+      return data.keys().hasAll([
+          'id', 'authorUid', 'authorName', 'authorRole', 'businessOrChannel',
+          'governorate', 'rating', 'quoteAr', 'outcomeMetric', 'sortOrder',
+          'isActive', 'isVerifiedPartner', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'authorUid', 'authorName', 'authorRole', 'businessOrChannel',
+          'governorate', 'rating', 'quoteAr', 'outcomeMetric', 'sortOrder',
+          'isActive', 'isVerifiedPartner', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.authorUid)
+        && data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 100
+        && data.authorRole in ['merchant', 'affiliate']
+        && data.businessOrChannel is string && data.businessOrChannel.size() <= 120
+        && data.governorate is string && data.governorate.size() <= 60
+        && data.rating is number && data.rating >= 1 && data.rating <= 5
+        && data.quoteAr is string && data.quoteAr.size() >= 10 && data.quoteAr.size() <= 600
+        && data.outcomeMetric is string && data.outcomeMetric.size() <= 80
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 1000
+        && data.isActive is bool
+        && data.isVerifiedPartner is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // --- Connection Probe ---
     match /test/connection {
       allow get: if true;
@@ -1139,6 +1166,36 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
       allow delete: if isAdmin() && isValidId(ticketId);
+    }
+
+    // --- Platform Testimonials (Public Active Read; Approved Partners Submit Pending; Admin Manages All) ---
+    match /platform_testimonials/{testimonialId} {
+      allow get: if isValidId(testimonialId) && (
+        isAdmin()
+        || resource.data.isActive == true
+        || (isSignedIn() && resource.data.authorUid == request.auth.uid)
+      );
+      allow list: if isRootAdmin()
+        || resource.data.isActive == true
+        || (isSignedIn() && resource.data.authorUid == request.auth.uid);
+      allow create: if isValidId(testimonialId) && isValidPlatformTestimonial(incoming())
+        && incoming().id == testimonialId
+        && (
+          isAdmin()
+          || ((isApprovedMerchant() || isApprovedAffiliate())
+            && incoming().authorUid == request.auth.uid
+            && incoming().isActive == false
+            && incoming().isVerifiedPartner == true
+            && ((incoming().authorRole == 'merchant' && isApprovedMerchant())
+              || (incoming().authorRole == 'affiliate' && isApprovedAffiliate())))
+        )
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(testimonialId) && isValidPlatformTestimonial(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(testimonialId);
     }
 
     // --- Legacy MemoStore Collections (Protected / Admin Managed) ---

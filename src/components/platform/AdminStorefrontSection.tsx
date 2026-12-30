@@ -7,6 +7,7 @@ import {
   EyeOff,
   Image as ImageIcon,
   LayoutTemplate,
+  MessageSquareQuote,
   Monitor,
   Plus,
   RotateCcw,
@@ -31,9 +32,10 @@ import {
 } from '../../platform/operations';
 import { usePlatform } from '../../platform/PlatformContext';
 import type { BannerPlacement, HomepageSectionKey, MvProduct, PlatformBanner } from '../../platform/types';
+import { AdminTestimonialsPanel } from './AdminTestimonialsPanel';
 import { MediaImage } from './StatusLabel';
 
-type SubTab = 'hero_banners' | 'section_banners' | 'products_curation' | 'layout';
+type SubTab = 'hero_banners' | 'section_banners' | 'products_curation' | 'testimonials' | 'layout';
 type ProductBucket = 'featured' | 'bestsellers' | 'newest';
 
 const inputCls = 'w-full px-3.5 py-2.5 text-sm ds-input';
@@ -47,6 +49,7 @@ const SECTION_META: Record<HomepageSectionKey, { label: string; desc: string }> 
   featured_products: { label: 'المنتجات المميزة', desc: 'المنتجات المختارة من الإدارة للعرض في الواجهة الرئيسية.' },
   bestsellers: { label: 'الأكثر مبيعًا', desc: 'قسم المنتجات الأكثر طلباً (يظهر عند اختيار منتجات).' },
   newest: { label: 'المنتجات الجديدة', desc: 'قسم أحدث الإضافات (يظهر عند اختيار منتجات).' },
+  testimonials: { label: 'آراء التجار والمسوقين', desc: 'قسم تقييمات وتجارب التجار والمسوقين المعتمدين مع زر المشاركة.' },
   role_split: { label: 'بطاقات التجار والمسوقين', desc: 'قسم الدعوة للانضمام كتاجر أو كمسوق بالعمولة.' },
 };
 
@@ -60,7 +63,7 @@ const QUICK_CTA_LINKS = [
 ];
 
 export function AdminStorefrontSection() {
-  const { user, isAdmin, adminBanners, homepageConfig, products, showToast } = usePlatform();
+  const { user, isAdmin, adminBanners, adminTestimonials, homepageConfig, products, showToast } = usePlatform();
 
   const [subTab, setSubTab] = useState<SubTab>('hero_banners');
   const [bannerModal, setBannerModal] = useState<{
@@ -310,6 +313,7 @@ export function AdminStorefrontSection() {
             { key: 'hero_banners', label: `بانرات الرئيسية (${heroBanners.length})`, icon: ImageIcon },
             { key: 'section_banners', label: `بانرات الأقسام (${sectionBannersBySlug.size}/${PLATFORM_SECTIONS.length})`, icon: LayoutTemplate },
             { key: 'products_curation', label: 'المنتجات المميزة', icon: Star },
+            { key: 'testimonials', label: `آراء التجار والمسوقين (${adminTestimonials.length})`, icon: MessageSquareQuote },
             { key: 'layout', label: 'ترتيب الأقسام والعرض', icon: Monitor },
           ] as Array<{ key: SubTab; label: string; icon: React.ComponentType<{ className?: string }> }>
         ).map((tab) => {
@@ -721,6 +725,9 @@ export function AdminStorefrontSection() {
           </div>
         </div>
       )}
+
+      {/* 3b. TESTIMONIALS MANAGEMENT */}
+      {subTab === 'testimonials' && <AdminTestimonialsPanel />}
 
       {/* 4. LAYOUT & SECTION ORDER / VISIBILITY */}
       {subTab === 'layout' && (
