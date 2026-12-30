@@ -766,6 +766,7 @@ memoAiRouter.get('/context', async (req: Request, res: Response) => {
   if (!authUser) return;
 
   try {
+    const startedAt = Date.now();
     const [{ role, displayName }, rawConfig, subDoc, usageDoc] = await Promise.all([
       detectRoleAndProfiles(authUser),
       fsGetDoc('memo_ai_config/main', authUser.idToken),
@@ -778,6 +779,8 @@ memoAiRouter.get('/context', async (req: Request, res: Response) => {
     const usage = getEffectiveUsage(authUser.uid, usageDoc as Partial<ServerUsageRecord> | null);
     const enabledForRole = isRoleEnabled(config, role);
     const hasApiKey = Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY');
+
+    console.info('[Memo AI] /context ok', { role, planId, model: config.model, latencyMs: Date.now() - startedAt });
 
     res.json({
       user: {
@@ -813,8 +816,8 @@ memoAiRouter.get('/context', async (req: Request, res: Response) => {
       plans: Object.values(config.plans).filter((p) => p.isEnabled),
       shortcuts: ROLE_SHORTCUTS[role],
     });
-  } catch (err) {
-    console.error('[Memo AI] context error:', err);
+  } catch (err: any) {
+    console.error('[Memo AI] /context error:', { message: err?.message || String(err) });
     res.status(500).json({ error: 'server_error', message: 'تعذر تحميل إعدادات Memo AI حالياً. حاول مرة أخرى.' });
   }
 });
@@ -964,8 +967,11 @@ memoAiRouter.post('/chat', async (req: Request, res: Response) => {
     };
 
     let clientClosed = false;
-    req.on('close', () => {
-      clientClosed = true;
+    // In Node 18+/22 Express 4, req 'close' fires after reading POST body; use res 'close' before writableEnded instead
+    res.on('close', () => {
+      if (!res.writableEnded) {
+        clientClosed = true;
+      }
     });
 
     sendEvent('meta', {
@@ -1049,10 +1055,11 @@ memoAiRouter.post('/chat', async (req: Request, res: Response) => {
         totalUsed: nextUsage.totalCount,
       },
     });
+    console.info('[Memo AI] /chat ok', { role, planId, model: config.model, replyChars: fullText.length });
     res.end();
   } catch (err: any) {
     const status = Number(err?.status || err?.statusCode || err?.code || 500);
-    console.error('[Memo AI] chat error:', { status, message: err?.message || String(err) });
+    console.error('[Memo AI] /chat error:', { status, message: err?.message || String(err) });
 
     let code = 'upstream_error';
     let msg = 'حدث خطأ أثناء الاتصال بخدمة Memo AI. لم يتم خصم أي رسالة من رصيدك، حاول مرة أخرى.';

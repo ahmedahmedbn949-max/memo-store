@@ -198,50 +198,199 @@ function makeSafeId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${rand}`;
 }
 
-function isValidMemoAiContext(value: unknown): value is MemoAiContextResponse {
-  if (!value || typeof value !== 'object') return false;
+function getMissingContextFields(value: unknown): string[] {
+  if (!value || typeof value !== 'object') return ['root'];
   const v = value as Record<string, any>;
-  if (!v.user || typeof v.user.uid !== 'string' || typeof v.user.role !== 'string') return false;
-  if (!['admin', 'merchant', 'affiliate', 'pending'].includes(v.user.role)) return false;
-  if (!v.plan || typeof v.plan.id !== 'string' || typeof v.plan.nameAr !== 'string') return false;
-  if (typeof v.plan.dailyLimit !== 'number' || typeof v.plan.monthlyLimit !== 'number') return false;
-  if (!v.usage || typeof v.usage.dailyRemaining !== 'number' || typeof v.usage.monthlyRemaining !== 'number') return false;
-  if (!Array.isArray(v.shortcuts) || !Array.isArray(v.plans)) return false;
-  return true;
+  const missing: string[] = [];
+  if (!v.user || typeof v.user.uid !== 'string') missing.push('user.uid');
+  if (!v.user || !['admin', 'merchant', 'affiliate', 'pending'].includes(v.user.role)) missing.push('user.role');
+  if (!v.plan || typeof v.plan.id !== 'string' || typeof v.plan.nameAr !== 'string') missing.push('plan');
+  if (!v.plan || typeof v.plan.dailyLimit !== 'number' || typeof v.plan.monthlyLimit !== 'number') missing.push('plan.limits');
+  if (!v.usage || typeof v.usage.dailyRemaining !== 'number' || typeof v.usage.monthlyRemaining !== 'number') missing.push('usage');
+  if (!Array.isArray(v.shortcuts)) missing.push('shortcuts');
+  if (!Array.isArray(v.plans)) missing.push('plans');
+  return missing;
 }
 
-async function parseJsonResponseSafely(res: Response): Promise<{ okJson: boolean; data: any }> {
-  const contentType = (res.headers.get('content-type') || '').toLowerCase();
-  if (!contentType.includes('application/json')) {
-    return { okJson: false, data: null };
+function getArabicHttpErrorMessage(status: number, serverMessage?: string): string {
+  if (serverMessage && serverMessage.trim()) return serverMessage.trim();
+  if (status === 400) return 'بيانات الطلب غير صالحة (HTTP 400). يرجى المحاولة مرة أخرى.';
+  if (status === 401) return 'انتهت جلسة الدخول (HTTP 401). يرجى إعادة تسجيل الدخول والمحاولة مرة أخرى.';
+  if (status === 403) return 'لا تملك صلاحية تنفيذ هذه العملية أو لم يتم تأكيد البريد الإلكتروني (HTTP 403).';
+  if (status === 404) return 'مسار خادم Memo AI غير موجود (HTTP 404). تأكد من تشغيل الخادم الخلفي.';
+  if (status === 429) return 'تم تجاوز حد الطلبات مؤقتاً (HTTP 429). انتظر قليلاً ثم أعد المحاولة.';
+  if (status === 502 || status === 503 || status === 504) {
+    return 'خادم Memo AI أو مزود الذكاء الاصطناعي غير متاح مؤقتاً. حاول مرة أخرى بعد لحظات.';
   }
+  if (status >= 500) return 'حدث خطأ داخلي في خادم Memo AI (HTTP 500). يرجى المحاولة مرة أخرى.';
+  return `تعذر إتمام الطلب (HTTP ${status}). يرجى المحاولة مرة أخرى.`;
+}
+
+type ParsedResponseKind = 'json' | 'html' | 'empty' | 'invalid_json';
+
+async function inspectResponseBody(res: Response): Promise<{
+  kind: ParsedResponseKind;
+  data: any;
+  contentType: string;
+  bodyLength: number;
+  preview: string;
+}> {
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
+  const rawText = await res.text().catch(() => '');
+  const trimmed = rawText.trim();
+  const preview = trimmed.replace(/\s+/g, ' ').slice(0, 120);
+
+  if (!trimmed) {
+    return { kind: 'empty', data: null, contentType, bodyLength: 0, preview: '' };
+  }
+
+  const looksHtml =
+    contentType.includes('text/html') ||
+    /^<!doctype\s+html/i.test(trimmed) ||
+    /^<html[\s>]/i.test(trimmed) ||
+    /^<head[\s>]/i.test(trimmed);
+
+  // Attempt JSON parse whenever declared JSON OR body looks like JSON object/array (proxy stripped content-type)
+  const looksJson = contentType.includes('application/json') || trimmed.startsWith('{') || trimmed.startsWith('[');
+  if (looksJson && !looksHtml) {
+    try {
+      return { kind: 'json', data: JSON.parse(trimmed), contentType, bodyLength: rawText.length, preview };
+    } catch {
+      return { kind: 'invalid_json', data: null, contentType, bodyLength: rawText.length, preview };
+    }
+  }
+
+  if (looksHtml) {
+    return { kind: 'html', data: null, contentType, bodyLength: rawText.length, preview };
+  }
+
+  return { kind: 'invalid_json', data: null, contentType, bodyLength: rawText.length, preview };
+}
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+  externalSignal?: AbortSignal
+): Promise<Response> {
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = globalThis.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      globalThis.clearTimeout(timer);
+      const err = new Error('aborted');
+      err.name = 'AbortError';
+      throw err;
+    }
+    externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+
   try {
-    return { okJson: true, data: await res.json() };
-  } catch {
-    return { okJson: false, data: null };
+    return await fetch(url, {
+      ...init,
+      credentials: 'same-origin',
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+  } catch (err: any) {
+    if (timedOut) {
+      const timeoutErr = new Error('انتهت مهلة الاتصال بخادم Memo AI. تحقق من الإنترنت وأعد المحاولة.');
+      timeoutErr.name = 'TimeoutError';
+      throw timeoutErr;
+    }
+    if (err?.name === 'AbortError') {
+      throw err;
+    }
+    console.error('[Memo AI] Network fetch failed:', { url, message: err?.message || String(err) });
+    throw new Error('تعذر الاتصال بخادم Memo AI. تحقق من اتصالك بالإنترنت ثم أعد المحاولة.');
+  } finally {
+    globalThis.clearTimeout(timer);
+    if (externalSignal) {
+      externalSignal.removeEventListener('abort', onExternalAbort);
+    }
   }
 }
 
 export async function fetchMemoAiContext(user: User): Promise<MemoAiContextResponse> {
-  const token = await user.getIdToken();
-  const res = await fetch('/api/memo-ai/context', {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  const { okJson, data } = await parseJsonResponseSafely(res);
-  if (!res.ok) {
-    throw new Error(
-      (okJson && typeof data?.message === 'string' && data.message) ||
-        'تعذر تحميل إعدادات Memo AI. يرجى المحاولة مرة أخرى.'
+  const runRequest = async (forceRefreshToken: boolean) => {
+    const token = await user.getIdToken(forceRefreshToken);
+    return fetchWithTimeout(
+      '/api/memo-ai/context',
+      {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: 'application/json',
+        },
+      },
+      20000
     );
+  };
+
+  let res = await runRequest(false);
+  if (res.status === 401) {
+    console.warn('[Memo AI] /context returned 401; retrying once with refreshed ID token');
+    res = await runRequest(true);
   }
-  if (!okJson || !isValidMemoAiContext(data)) {
-    console.error('[Memo AI] Invalid context payload received from /api/memo-ai/context', {
+
+  const inspected = await inspectResponseBody(res);
+
+  if (!res.ok) {
+    const serverMessage =
+      inspected.kind === 'json' && typeof inspected.data?.message === 'string' ? inspected.data.message : undefined;
+    console.error('[Memo AI] /context HTTP error:', {
       status: res.status,
-      contentType: res.headers.get('content-type') || '',
+      contentType: inspected.contentType,
+      kind: inspected.kind,
+      code: inspected.kind === 'json' ? inspected.data?.error : undefined,
+      preview: inspected.kind === 'html' ? 'HTML_BODY' : inspected.preview.slice(0, 80),
     });
-    throw new Error('تعذر الاتصال بخادم Memo AI (استجابة غير صالحة). يرجى المحاولة مرة أخرى.');
+    throw new Error(getArabicHttpErrorMessage(res.status, serverMessage));
   }
-  return data;
+
+  if (inspected.kind === 'html') {
+    console.error('[Memo AI] /context returned HTML instead of JSON:', {
+      status: res.status,
+      contentType: inspected.contentType,
+      redirected: res.redirected,
+    });
+    throw new Error('تعذر الوصول إلى خادم Memo AI (وصلت صفحة ويب بدلاً من بيانات الخادم). تأكد من تشغيل خادم المنصة أو أعد تحميل الصفحة.');
+  }
+
+  if (inspected.kind === 'empty') {
+    console.error('[Memo AI] /context returned empty body:', {
+      status: res.status,
+      contentType: inspected.contentType,
+    });
+    throw new Error('وصلت استجابة فارغة من خادم Memo AI. يرجى المحاولة مرة أخرى.');
+  }
+
+  if (inspected.kind !== 'json') {
+    console.error('[Memo AI] /context returned non-JSON body:', {
+      status: res.status,
+      contentType: inspected.contentType,
+      bodyLength: inspected.bodyLength,
+    });
+    throw new Error('تعذر قراءة استجابة خادم Memo AI (تنسيق غير صالح). يرجى المحاولة مرة أخرى.');
+  }
+
+  const missing = getMissingContextFields(inspected.data);
+  if (missing.length > 0) {
+    console.error('[Memo AI] /context JSON schema mismatch:', {
+      status: res.status,
+      contentType: inspected.contentType,
+      missingFields: missing,
+    });
+    throw new Error('بيانات جلسة Memo AI الواردة من الخادم غير مكتملة. يرجى المحاولة مرة أخرى.');
+  }
+
+  return inspected.data as MemoAiContextResponse;
 }
 
 export interface StreamChatParams {
@@ -259,89 +408,134 @@ export async function streamMemoAiChat(params: StreamChatParams): Promise<{
   model: string;
   usage: MemoAiUsageSnapshot;
 }> {
-  const token = await params.user.getIdToken();
   const requestId = makeSafeId('req');
-  const res = await fetch('/api/memo-ai/chat', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      requestId,
-      message: params.message,
-      history: params.history,
-      attachment: params.attachment || null,
-    }),
-    signal: params.signal,
+  const bodyPayload = JSON.stringify({
+    requestId,
+    message: params.message,
+    history: params.history,
+    attachment: params.attachment || null,
   });
 
-  if (!res.ok) {
-    const { okJson, data: errJson } = await parseJsonResponseSafely(res);
-    throw new Error(
-      (okJson && typeof errJson?.message === 'string' && errJson.message) ||
-        'تعذر إرسال الرسالة إلى Memo AI.'
+  const runRequest = async (forceRefreshToken: boolean) => {
+    const token = await params.user.getIdToken(forceRefreshToken);
+    return fetchWithTimeout(
+      '/api/memo-ai/chat',
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          Accept: 'text/event-stream, application/json',
+        },
+        body: bodyPayload,
+      },
+      90000,
+      params.signal
     );
+  };
+
+  let res = await runRequest(false);
+  if (res.status === 401) {
+    console.warn('[Memo AI] /chat returned 401; retrying once with refreshed ID token');
+    res = await runRequest(true);
+  }
+
+  if (!res.ok) {
+    const inspected = await inspectResponseBody(res);
+    const serverMessage =
+      inspected.kind === 'json' && typeof inspected.data?.message === 'string' ? inspected.data.message : undefined;
+    console.error('[Memo AI] /chat HTTP error:', {
+      status: res.status,
+      contentType: inspected.contentType,
+      kind: inspected.kind,
+      code: inspected.kind === 'json' ? inspected.data?.error : undefined,
+    });
+    throw new Error(`${getArabicHttpErrorMessage(res.status, serverMessage)} (لم يتم خصم أي رسالة من رصيدك).`);
   }
 
   const contentType = (res.headers.get('content-type') || '').toLowerCase();
   if (!contentType.includes('text/event-stream')) {
-    console.error('[Memo AI] Unexpected chat content-type:', { status: res.status, contentType });
+    const inspected = await inspectResponseBody(res);
+    console.error('[Memo AI] /chat unexpected content-type:', {
+      status: res.status,
+      contentType,
+      kind: inspected.kind,
+    });
+    if (inspected.kind === 'html') {
+      throw new Error('تعذر الوصول إلى خادم المحادثة (وصلت صفحة ويب بدلاً من البث المباشر). لم يتم خصم أي رسالة من رصيدك.');
+    }
+    if (inspected.kind === 'json' && typeof inspected.data?.message === 'string') {
+      throw new Error(`${inspected.data.message} (لم يتم خصم أي رسالة من رصيدك).`);
+    }
     throw new Error('تعذر الاتصال بخادم المحادثة (استجابة غير صالحة). لم يتم خصم أي رسالة من رصيدك.');
   }
 
   const reader = res.body?.getReader();
   if (!reader) {
-    throw new Error('المتصفح لا يدعم استقبال البث المباشر للردود.');
+    throw new Error('المتصفح لا يدعم استقبال البث المباشر للردود. لم يتم خصم أي رسالة من رصيدك.');
   }
 
   const decoder = new TextDecoder('utf-8');
   let buffer = '';
-  let currentEvent = 'message';
   let fullText = '';
   let model = 'gemini-helium';
   let usage: MemoAiUsageSnapshot | null = null;
 
+  const processEventBlock = (block: string) => {
+    const lines = block.split('\n');
+    let eventName = 'message';
+    const dataLines: string[] = [];
+    for (const rawLine of lines) {
+      if (rawLine.startsWith('event:')) {
+        eventName = rawLine.slice(6).trim();
+      } else if (rawLine.startsWith('data:')) {
+        dataLines.push(rawLine.slice(5).trimStart());
+      }
+    }
+    const dataText = dataLines.join('\n').trim();
+    if (!dataText) return;
+
+    let payload: any;
+    try {
+      payload = JSON.parse(dataText);
+    } catch {
+      console.warn('[Memo AI] Skipped malformed SSE JSON chunk', { eventName });
+      return;
+    }
+
+    if (eventName === 'meta') {
+      if (typeof payload.model === 'string') model = payload.model;
+      params.onMeta?.({ model, role: payload.role, planId: payload.planId });
+    } else if (eventName === 'delta') {
+      if (typeof payload.text === 'string' && payload.text) {
+        fullText += payload.text;
+        params.onDelta(payload.text);
+      }
+    } else if (eventName === 'error') {
+      throw new Error(payload?.message || 'حدث خطأ أثناء توليد الرد. لم يتم خصم أي رسالة من رصيدك.');
+    } else if (eventName === 'done') {
+      if (typeof payload.fullText === 'string') fullText = payload.fullText;
+      if (typeof payload.model === 'string') model = payload.model;
+      if (payload.usage) usage = payload.usage as MemoAiUsageSnapshot;
+    }
+  };
+
   while (true) {
     const { value, done } = await reader.read();
     if (done) break;
-    buffer += decoder.decode(value, { stream: true });
+    buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
 
-    const parts = buffer.split('\n\n');
-    buffer = parts.pop() || '';
-
-    for (const part of parts) {
-      const lines = part.split('\n');
-      let dataLine = '';
-      currentEvent = 'message';
-      for (const line of lines) {
-        if (line.startsWith('event:')) currentEvent = line.slice(6).trim();
-        else if (line.startsWith('data:')) dataLine += line.slice(5).trim();
-      }
-      if (!dataLine) continue;
-      let payload: any;
-      try {
-        payload = JSON.parse(dataLine);
-      } catch {
-        continue;
-      }
-
-      if (currentEvent === 'meta') {
-        if (typeof payload.model === 'string') model = payload.model;
-        params.onMeta?.({ model, role: payload.role, planId: payload.planId });
-      } else if (currentEvent === 'delta') {
-        if (typeof payload.text === 'string' && payload.text) {
-          fullText += payload.text;
-          params.onDelta(payload.text);
-        }
-      } else if (currentEvent === 'error') {
-        throw new Error(payload?.message || 'حدث خطأ أثناء توليد الرد.');
-      } else if (currentEvent === 'done') {
-        if (typeof payload.fullText === 'string') fullText = payload.fullText;
-        if (typeof payload.model === 'string') model = payload.model;
-        if (payload.usage) usage = payload.usage as MemoAiUsageSnapshot;
-      }
+    const blocks = buffer.split('\n\n');
+    buffer = blocks.pop() || '';
+    for (const block of blocks) {
+      if (block.trim()) processEventBlock(block);
     }
+  }
+
+  // Flush final decoder bytes and any trailing SSE block without closing blank line
+  buffer += decoder.decode().replace(/\r\n/g, '\n');
+  if (buffer.trim()) {
+    processEventBlock(buffer);
   }
 
   if (!fullText.trim()) {

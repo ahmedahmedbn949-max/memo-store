@@ -171,6 +171,7 @@ export function FloatingMemoAI() {
   const [streaming, setStreaming] = useState(false);
   const [streamingText, setStreamingText] = useState('');
   const [chatError, setChatError] = useState('');
+  const [lastFailedPrompt, setLastFailedPrompt] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
@@ -198,6 +199,7 @@ export function FloatingMemoAI() {
       setStreaming(false);
       setStreamingText('');
       setChatError('');
+      setLastFailedPrompt(null);
       setPanelState('closed');
       setHistoryOpen(false);
       return;
@@ -218,6 +220,7 @@ export function FloatingMemoAI() {
       setStreaming(false);
       setStreamingText('');
       setChatError('');
+      setLastFailedPrompt(null);
     }
   }, [authReady, user]);
 
@@ -338,6 +341,7 @@ export function FloatingMemoAI() {
     setMsgsError('');
     setStreamingText('');
     setChatError('');
+    setLastFailedPrompt(null);
     setHistoryOpen(false);
   };
 
@@ -347,6 +351,7 @@ export function FloatingMemoAI() {
     setActiveConvId(convId);
     setHistoryOpen(false);
     setChatError('');
+    setLastFailedPrompt(null);
     setMsgsError('');
     setMsgsLoading(true);
     try {
@@ -374,7 +379,7 @@ export function FloatingMemoAI() {
     }
   };
 
-  const handleSend = async (overrideText?: string) => {
+  const handleSend = async (overrideText?: string, isRetry = false) => {
     if (!user || !ctx || streaming) return;
     const text = (overrideText ?? input).trim();
     if (!text) return;
@@ -397,10 +402,14 @@ export function FloatingMemoAI() {
     }
 
     setChatError('');
+    setLastFailedPrompt(null);
     setHistoryOpen(false);
-    setInput('');
+    if (!isRetry) setInput('');
 
-    const historyForApi = messages
+    const lastMsg = messages[messages.length - 1];
+    const skipDuplicateUser = Boolean(isRetry && lastMsg && lastMsg.sender === 'user' && lastMsg.content.trim() === text);
+    const historyBase = skipDuplicateUser ? messages.slice(0, -1) : messages;
+    const historyForApi = historyBase
       .filter((m) => !m.isError)
       .map((m) => ({ sender: m.sender, content: m.content }));
 
@@ -420,26 +429,28 @@ export function FloatingMemoAI() {
         setConversations((prev) => [created, ...prev]);
       }
 
-      const tempUserMsg: MemoAiMessage = {
-        id: `fl_u_${Date.now()}`,
-        conversationId: convId,
-        userUid: user.uid,
-        sender: 'user',
-        content: text,
-        model: ctx.model,
-        isError: false,
-      };
-      currentMessages = [...currentMessages, tempUserMsg];
-      setMessages(currentMessages);
+      if (!skipDuplicateUser) {
+        const tempUserMsg: MemoAiMessage = {
+          id: `fl_u_${Date.now()}`,
+          conversationId: convId,
+          userUid: user.uid,
+          sender: 'user',
+          content: text,
+          model: ctx.model,
+          isError: false,
+        };
+        currentMessages = [...currentMessages, tempUserMsg];
+        setMessages(currentMessages);
 
-      appendConversationMessage({
-        conversationId: convId,
-        userUid: user.uid,
-        sender: 'user',
-        content: text,
-        model: ctx.model,
-        nextCount: currentMessages.length,
-      }).catch(() => {});
+        appendConversationMessage({
+          conversationId: convId,
+          userUid: user.uid,
+          sender: 'user',
+          content: text,
+          model: ctx.model,
+          nextCount: currentMessages.length,
+        }).catch(() => {});
+      }
 
       const result = await streamMemoAiChat({
         user,
@@ -485,7 +496,9 @@ export function FloatingMemoAI() {
         }).catch(() => {}),
         recordMonotonicUsage(user.uid, ctx.user.role, ctx.plan.id).catch(() => {}),
       ]);
+      setLastFailedPrompt(null);
     } catch (err: any) {
+      setLastFailedPrompt(text);
       if (err?.name === 'AbortError') {
         setChatError('تم إيقاف الرد. لم يتم خصم أي رسالة من رصيدك.');
       } else {
@@ -785,9 +798,22 @@ export function FloatingMemoAI() {
               )}
 
               {chatError && (
-                <div className="p-2.5 rounded-xl bg-[#FDECEC] border border-[#E5484D]/30 text-[11px] font-semibold text-[#B42318] flex items-start gap-1.5">
-                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{chatError}</span>
+                <div className="p-2.5 rounded-xl bg-[#FDECEC] border border-[#E5484D]/30 text-[11px] font-semibold text-[#B42318] space-y-2">
+                  <div className="flex items-start gap-1.5">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span className="leading-relaxed">{chatError}</span>
+                  </div>
+                  {lastFailedPrompt && !streaming && (
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => handleSend(lastFailedPrompt, true)}
+                        className="px-3 py-1 rounded-lg bg-white border border-[#E5484D]/35 text-[#B42318] hover:bg-[#FFF5F5] text-[11px] font-bold cursor-pointer"
+                      >
+                        إعادة المحاولة
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 

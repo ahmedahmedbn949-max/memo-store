@@ -3,8 +3,8 @@ import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer as createViteServer } from 'vite';
-import { memoAiRouter } from './server/memoAiRouter';
-import { paymobRouter } from './server/paymobRouter';
+import { memoAiRouter } from './server/memoAiRouter.ts';
+import { paymobRouter } from './server/paymobRouter.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -24,12 +24,32 @@ async function startServer() {
     next();
   });
 
+  // Always return clean JSON (never HTML stack traces) on malformed JSON request bodies
+  app.use('/api', (err: any, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (err && (err.type === 'entity.parse.failed' || (err instanceof SyntaxError && 'body' in err))) {
+      res.status(400).json({
+        error: 'invalid_json',
+        message: 'بيانات الطلب المرسلة غير صالحة (تنسيق JSON غير صحيح).',
+      });
+      return;
+    }
+    next(err);
+  });
+
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true });
   });
 
   app.use('/api/memo-ai/payments', paymobRouter);
   app.use('/api/memo-ai', memoAiRouter);
+
+  // Prevent unknown /api/* requests from falling through to SPA index.html (200 text/html)
+  app.use('/api', (req, res) => {
+    res.status(404).json({
+      error: 'api_not_found',
+      message: `المسار ${req.path} غير موجود على الخادم.`,
+    });
+  });
 
   const isProd = process.env.NODE_ENV === 'production';
 
