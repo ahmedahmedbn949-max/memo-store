@@ -22,6 +22,14 @@ export class ErrorBoundary extends React.Component<
     };
   }
 
+  componentDidCatch(error: Error, info: React.ErrorInfo) {
+    console.error('[ErrorBoundary] Uncaught UI error:', {
+      name: error?.name || 'Error',
+      message: error?.message || String(error),
+      componentStack: info?.componentStack?.split('\n').slice(0, 6).join('\n'),
+    });
+  }
+
   render() {
     if (this.state.hasError) {
       let friendly = 'عذراً، حدث خطأ أثناء تحميل البيانات. يرجى تحديث الصفحة والمحاولة مرة أخرى.';

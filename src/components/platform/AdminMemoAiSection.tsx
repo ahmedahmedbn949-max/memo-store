@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
   CheckCircle2,
   CreditCard,
   Crown,
@@ -9,6 +10,7 @@ import {
   RefreshCw,
   RotateCcw,
   Save,
+  ShieldAlert,
   Sparkles,
   Users,
   XCircle,
@@ -18,7 +20,7 @@ import { KpiBlock } from './DashboardLayout';
 import { MemoAiMark } from './MemoAiLogo';
 import {
   adminFetchPaymobOverview,
-  adminLoadMemoAiConfig,
+  adminLoadMemoAiConfigWithMeta,
   adminLoadMemoAiOverview,
   adminResetUserUsage,
   adminSaveMemoAiConfig,
@@ -35,21 +37,83 @@ import {
   type MemoAiSubscription,
   type MemoAiSubscriptionStatus,
   type MemoAiUsage,
-  type VerifiedPaymobTx,
+  type PaymobAdminOverview,
 } from '../../platform/memoAi';
+import { getArabicFirestoreErrorMessage } from '../../firebase';
 import { usePlatform } from '../../platform/PlatformContext';
 
 const inputCls = 'w-full px-3.5 py-2.5 text-sm ds-input';
 
+class AdminMemoAiErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean; message: string }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+
+  static getDerivedStateFromError(error: Error) {
+    return {
+      hasError: true,
+      message: error?.message || 'حدث خطأ غير متوقع داخل قسم إدارة Memo AI.',
+    };
+  }
+
+  componentDidCatch(error: Error, info: React.ErrorInfo) {
+    console.error('[AdminMemoAi] Render error caught:', {
+      name: error?.name || 'Error',
+      message: error?.message || String(error),
+      componentStack: info?.componentStack?.split('\n').slice(0, 5).join('\n'),
+    });
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="ds-card border-[#E5484D]/30 p-8 text-center space-y-4">
+          <div className="w-12 h-12 rounded-2xl bg-[#FDECEC] text-[#E5484D] flex items-center justify-center mx-auto">
+            <AlertTriangle className="w-6 h-6" />
+          </div>
+          <h3 className="text-lg font-extrabold text-[#20254A]">تعذر عرض قسم إدارة Memo AI</h3>
+          <p className="text-sm text-[#55607A] max-w-md mx-auto">
+            حدث خطأ أثناء عرض هذا القسم دون التأثير على باقي لوحة الإدارة. يمكنك إعادة المحاولة الآن.
+          </p>
+          <button
+            type="button"
+            onClick={() => this.setState({ hasError: false, message: '' })}
+            className="inline-flex items-center gap-2 px-5 py-2.5 text-xs ds-btn-primary cursor-pointer"
+          >
+            <RefreshCw className="w-4 h-4" />
+            <span>إعادة المحاولة</span>
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export function AdminMemoAiSection() {
-  const { user, merchants, affiliates, navigate, showToast } = usePlatform();
+  return (
+    <AdminMemoAiErrorBoundary>
+      <AdminMemoAiSectionInner />
+    </AdminMemoAiErrorBoundary>
+  );
+}
+
+function AdminMemoAiSectionInner() {
+  const { user, authReady, isAdmin, merchants, affiliates, navigate, showToast } = usePlatform();
 
   const [config, setConfig] = useState<MemoAiConfig>(DEFAULT_MEMO_AI_CONFIG);
+  const [configExists, setConfigExists] = useState<boolean | null>(null);
   const [subscriptions, setSubscriptions] = useState<MemoAiSubscription[]>([]);
   const [usages, setUsages] = useState<MemoAiUsage[]>([]);
   const [convCount, setConvCount] = useState(0);
   const [msgCount, setMsgCount] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [paymobError, setPaymobError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   // Manual subscription assignment form
@@ -66,44 +130,82 @@ export function AdminMemoAiSection() {
   // Live Gemini diagnostic & Paymob status
   const [diagBusy, setDiagBusy] = useState(false);
   const [diagResult, setDiagResult] = useState<GeminiDiagnosticResult | null>(null);
-  const [paymobInfo, setPaymobInfo] = useState<{
-    configured: boolean;
-    cardReady: boolean;
-    walletReady: boolean;
-    missingEnvVars: string[];
-    pendingOrdersCount: number;
-    verifiedPayments: VerifiedPaymobTx[];
-  } | null>(null);
+  const [paymobInfo, setPaymobInfo] = useState<PaymobAdminOverview | null>(null);
+  const activeLoadIdRef = useRef(0);
 
   const loadAll = useCallback(async () => {
+    if (!authReady || !user || !isAdmin) return;
+    const reqId = ++activeLoadIdRef.current;
     setLoading(true);
-    try {
-      const [cfg, overview, paymobRes] = await Promise.all([
-        adminLoadMemoAiConfig(),
-        adminLoadMemoAiOverview(),
-        user ? adminFetchPaymobOverview(user).catch(() => null) : Promise.resolve(null),
-      ]);
-      setConfig(cfg);
-      setSubscriptions(overview.subscriptions);
-      setUsages(overview.usages);
-      setConvCount(overview.conversationCount);
-      setMsgCount(overview.messageCount);
-      if (paymobRes) setPaymobInfo(paymobRes);
-    } catch {
-      showToast('تعذر تحميل إعدادات وإحصائيات Memo AI', 'error');
-    } finally {
-      setLoading(false);
+    setLoadError(null);
+    setPaymobError(null);
+
+    const [cfgRes, overviewRes, paymobRes] = await Promise.allSettled([
+      adminLoadMemoAiConfigWithMeta(),
+      adminLoadMemoAiOverview(),
+      adminFetchPaymobOverview(user),
+    ]);
+
+    if (reqId !== activeLoadIdRef.current) return;
+
+    const errors: string[] = [];
+
+    if (cfgRes.status === 'fulfilled') {
+      setConfig(cfgRes.value.config);
+      setConfigExists(cfgRes.value.exists);
+    } else {
+      const reason = cfgRes.reason;
+      console.error('[AdminMemoAi] Failed loading memo_ai_config:', {
+        code: (reason as { code?: string })?.code,
+        message: reason instanceof Error ? reason.message : String(reason),
+      });
+      errors.push(getArabicFirestoreErrorMessage(reason, 'تعذر قراءة إعدادات Memo AI.'));
     }
-  }, [showToast, user]);
+
+    if (overviewRes.status === 'fulfilled') {
+      setSubscriptions(overviewRes.value.subscriptions);
+      setUsages(overviewRes.value.usages);
+      setConvCount(overviewRes.value.conversationCount);
+      setMsgCount(overviewRes.value.messageCount);
+    } else {
+      const reason = overviewRes.reason;
+      console.error('[AdminMemoAi] Failed loading overview collections:', {
+        code: (reason as { code?: string })?.code,
+        message: reason instanceof Error ? reason.message : String(reason),
+      });
+      errors.push(getArabicFirestoreErrorMessage(reason, 'تعذر تحميل إحصائيات الاستخدام والمحادثات.'));
+    }
+
+    if (paymobRes.status === 'fulfilled') {
+      setPaymobInfo(paymobRes.value);
+    } else {
+      const reason = paymobRes.reason;
+      const msg = reason instanceof Error ? reason.message : 'تعذر قراءة حالة بوابة الدفع Paymob.';
+      console.warn('[AdminMemoAi] Failed loading Paymob status:', { message: msg });
+      setPaymobInfo(null);
+      setPaymobError(msg);
+    }
+
+    if (errors.length > 0) {
+      const combined = Array.from(new Set(errors)).join(' · ');
+      setLoadError(combined);
+      showToast('حدث خطأ أثناء تحميل بعض بيانات إدارة Memo AI', 'error');
+    }
+
+    setLoading(false);
+  }, [authReady, isAdmin, showToast, user]);
 
   const handleTestGemini = async () => {
-    if (!user) return;
+    if (!user || !isAdmin) return;
     setDiagBusy(true);
     try {
       const result = await adminTestGeminiConnection(user, config.model);
       setDiagResult(result);
       showToast(result.message, result.ok ? 'success' : 'error');
-    } catch {
+    } catch (err) {
+      console.error('[AdminMemoAi] Gemini diagnostic exception:', {
+        message: err instanceof Error ? err.message : String(err),
+      });
       setDiagResult({ ok: false, message: 'تعذر تنفيذ اختبار الاتصال بالخادم.' });
       showToast('تعذر تنفيذ اختبار الاتصال بالخادم', 'error');
     } finally {
@@ -112,16 +214,44 @@ export function AdminMemoAiSection() {
   };
 
   useEffect(() => {
+    if (!authReady) return;
+    if (!user || !isAdmin) {
+      setLoading(false);
+      return;
+    }
     loadAll();
-  }, [loadAll]);
+  }, [authReady, isAdmin, loadAll, user]);
 
   const partnerOptions = useMemo(() => {
     const out: Array<{ key: string; uid: string; name: string; email: string; role: string }> = [];
-    for (const m of merchants) {
-      out.push({ key: `m:${m.ownerUid}`, uid: m.ownerUid, name: m.businessName || m.ownerName, email: m.email, role: 'تاجر' });
+    const seen = new Set<string>();
+    for (const m of Array.isArray(merchants) ? merchants : []) {
+      const uid = typeof m?.ownerUid === 'string' ? m.ownerUid.trim() : '';
+      if (!uid) continue;
+      const key = `m:${uid}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({
+        key,
+        uid,
+        name: m.businessName || m.ownerName || uid,
+        email: m.email || '',
+        role: 'تاجر',
+      });
     }
-    for (const a of affiliates) {
-      out.push({ key: `a:${a.userUid}`, uid: a.userUid, name: a.fullName, email: a.email, role: 'مسوّق' });
+    for (const a of Array.isArray(affiliates) ? affiliates : []) {
+      const uid = typeof a?.userUid === 'string' ? a.userUid.trim() : '';
+      if (!uid) continue;
+      const key = `a:${uid}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({
+        key,
+        uid,
+        name: a.fullName || uid,
+        email: a.email || '',
+        role: 'مسوّق',
+      });
     }
     return out;
   }, [merchants, affiliates]);
@@ -137,12 +267,21 @@ export function AdminMemoAiSection() {
   };
 
   const handleSaveConfig = async () => {
+    if (!user || !isAdmin) return;
     setSaving(true);
     try {
       await adminSaveMemoAiConfig(config);
+      setConfigExists(true);
       showToast('تم حفظ إعدادات Memo AI والباقات بنجاح', 'success');
-    } catch {
-      showToast('تعذر حفظ إعدادات Memo AI. تأكد من صلاحيات الإدارة وقواعد Firestore.', 'error');
+    } catch (err) {
+      console.error('[AdminMemoAi] Failed saving memo_ai_config:', {
+        code: (err as { code?: string })?.code,
+        message: err instanceof Error ? err.message : String(err),
+      });
+      showToast(
+        getArabicFirestoreErrorMessage(err, 'تعذر حفظ إعدادات Memo AI. تأكد من صلاحيات الإدارة وقواعد Firestore.'),
+        'error'
+      );
     } finally {
       setSaving(false);
     }
@@ -150,7 +289,7 @@ export function AdminMemoAiSection() {
 
   const handleAssignSubscription = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user) return;
+    if (!user || !isAdmin) return;
     const uid = manualUid.trim();
     if (!uid) {
       showToast('يرجى اختيار شريك أو إدخال معرف المستخدم (UID)', 'error');
@@ -171,20 +310,29 @@ export function AdminMemoAiSection() {
       showToast('تم تحديث باقة المستخدم بنجاح', 'success');
       setAssignNote('');
       await loadAll();
-    } catch {
-      showToast('تعذر تحديث الباقة. تحقق من صحة UID.', 'error');
+    } catch (err) {
+      console.error('[AdminMemoAi] Failed assigning subscription:', {
+        code: (err as { code?: string })?.code,
+        message: err instanceof Error ? err.message : String(err),
+      });
+      showToast(getArabicFirestoreErrorMessage(err, 'تعذر تحديث الباقة. تحقق من صحة UID.'), 'error');
     } finally {
       setAssigning(false);
     }
   };
 
   const handleResetUsage = async (u: MemoAiUsage) => {
+    if (!user || !isAdmin) return;
     try {
       await adminResetUserUsage(u.userUid, u.userRole, u.planId);
       showToast('تم تصفير عداد الاستخدام للمستخدم', 'success');
       await loadAll();
-    } catch {
-      showToast('تعذر تصفير عداد الاستخدام', 'error');
+    } catch (err) {
+      console.error('[AdminMemoAi] Failed resetting usage:', {
+        code: (err as { code?: string })?.code,
+        message: err instanceof Error ? err.message : String(err),
+      });
+      showToast(getArabicFirestoreErrorMessage(err, 'تعذر تصفير عداد الاستخدام'), 'error');
     }
   };
 
@@ -193,22 +341,45 @@ export function AdminMemoAiSection() {
     field: K,
     value: MemoAiConfig['plans']['free'][K]
   ) => {
-    setConfig((prev) => ({
-      ...prev,
-      plans: {
-        ...prev.plans,
-        [planId]: {
-          ...prev.plans[planId],
-          [field]: value,
+    setConfig((prev) => {
+      const currentPlan = prev.plans?.[planId] || DEFAULT_MEMO_AI_CONFIG.plans[planId];
+      return {
+        ...prev,
+        plans: {
+          ...prev.plans,
+          [planId]: {
+            ...currentPlan,
+            [field]: value,
+          },
         },
-      },
-    }));
+      };
+    });
   };
+
+  if (!authReady) {
+    return (
+      <div className="ds-card p-10 text-center text-sm text-[#55607A]">
+        جارٍ التحقق من صلاحيات الإدارة...
+      </div>
+    );
+  }
+
+  if (!user || !isAdmin) {
+    return (
+      <div className="ds-card border-[#E5484D]/30 p-8 text-center space-y-3">
+        <div className="w-12 h-12 rounded-2xl bg-[#FDECEC] text-[#E5484D] flex items-center justify-center mx-auto">
+          <ShieldAlert className="w-6 h-6" />
+        </div>
+        <h3 className="text-lg font-extrabold text-[#20254A]">غير مصرح لك بالوصول إلى إدارة Memo AI</h3>
+        <p className="text-sm text-[#55607A]">هذا القسم مخصص لحساب مدير المنصة فقط.</p>
+      </div>
+    );
+  }
 
   const paidActiveCount = subscriptions.filter(
     (s) => s.status === 'active' && (s.planId === 'pro' || s.planId === 'premium')
   ).length;
-  const totalLoggedMessages = usages.reduce((acc, u) => acc + (u.totalCount || 0), 0);
+  const totalLoggedMessages = usages.reduce((acc, u) => acc + (Number.isFinite(u.totalCount) ? u.totalCount : 0), 0);
 
   return (
     <div className="space-y-8">
@@ -236,7 +407,7 @@ export function AdminMemoAiSection() {
             type="button"
             disabled={loading}
             onClick={loadAll}
-            className="p-2.5 rounded-xl border border-[#E7EAF3] bg-white text-[#55607A] hover:text-[#20254A] cursor-pointer"
+            className="p-2.5 rounded-xl border border-[#E7EAF3] bg-white text-[#55607A] hover:text-[#20254A] cursor-pointer disabled:opacity-60"
             title="تحديث البيانات"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
@@ -244,12 +415,49 @@ export function AdminMemoAiSection() {
         </div>
       </div>
 
+      {/* Inline Load Error Banner */}
+      {loadError && (
+        <div className="p-4 rounded-2xl bg-[#FDECEC] border border-[#E5484D]/30 text-[#B42318] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold">تعذر تحميل بعض بيانات إدارة Memo AI</p>
+              <p className="mt-0.5 opacity-90">{loadError}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={loading}
+            onClick={loadAll}
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-[#E5484D]/30 text-[#B42318] font-bold cursor-pointer hover:bg-[#FFF5F5] whitespace-nowrap"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <span>إعادة المحاولة</span>
+          </button>
+        </div>
+      )}
+
+      {/* First-time default config notice */}
+      {!loading && configExists === false && !loadError && (
+        <div className="p-4 rounded-2xl bg-[#EEF0FD] border border-[#3346D3]/25 text-[#20254A] text-xs flex items-start gap-2.5">
+          <Sparkles className="w-4 h-4 text-[#3346D3] shrink-0 mt-0.5" />
+          <p>
+            لم يتم حفظ وثيقة إعدادات مخصصة (<span dir="ltr" className="font-mono font-bold">memo_ai_config/main</span>) بعد — يتم عرض الإعدادات الافتراضية الآمنة الآن. اضغط <strong>حفظ جميع الإعدادات</strong> لتثبيتها في قاعدة البيانات.
+          </p>
+        </div>
+      )}
+
       {/* Real Usage KPIs */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <KpiBlock label="المستخدمون النشطون" value={usages.length} tone="primary" icon={Users} />
-        <KpiBlock label="إجمالي المحادثات" value={convCount} tone="violet" icon={MessageSquare} />
-        <KpiBlock label="إجمالي الرسائل" value={Math.max(msgCount, totalLoggedMessages)} tone="cyan" icon={Activity} />
-        <KpiBlock label="اشتراكات Pro/Premium" value={paidActiveCount} tone="success" icon={Crown} />
+      <div className="space-y-2">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <KpiBlock label="المستخدمون النشطون" value={usages.length} tone="primary" icon={Users} />
+          <KpiBlock label="إجمالي المحادثات" value={convCount} tone="violet" icon={MessageSquare} />
+          <KpiBlock label="إجمالي الرسائل" value={Math.max(msgCount, totalLoggedMessages)} tone="cyan" icon={Activity} />
+          <KpiBlock label="اشتراكات Pro/Premium" value={paidActiveCount} tone="success" icon={Crown} />
+        </div>
+        <p className="text-[11px] text-[#7B849A]">
+          الأرقام أعلاه مستخرجة فعلياً من Firestore (حتى 500 محادثة). تفاصيل تكلفة التوكنات والفوترة الفعلية تُعرض من لوحة Google AI Studio / Cloud Billing ولا يتم عرض أي أرقام تقديرية أو وهمية.
+        </p>
       </div>
 
       {/* Global Controls & Model */}
@@ -358,7 +566,7 @@ export function AdminMemoAiSection() {
       </div>
 
       {/* Egypt Paymob Payment Gateway Status */}
-      {paymobInfo && (
+      {(paymobInfo || paymobError) && (
         <div className="ds-card p-6 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#E7EAF3] pb-3">
             <div className="flex items-center gap-2.5">
@@ -368,86 +576,114 @@ export function AdminMemoAiSection() {
                 <p className="text-xs text-[#7B849A]">بطاقات بنكية / ميزة / محافظ إلكترونية · تحقق HMAC-SHA512 · منع تكرار المعاملات</p>
               </div>
             </div>
-            <span className={`text-xs font-bold ${paymobInfo.configured ? 'text-[#16A36A]' : 'text-[#B45309]'}`}>
-              {paymobInfo.configured ? 'متصلة وجاهزة' : 'بانتظار مفاتيح Paymob الحقيقية'}
+            <span
+              className={`text-xs font-bold ${
+                paymobError
+                  ? 'text-[#B42318]'
+                  : paymobInfo?.configured
+                  ? 'text-[#16A36A]'
+                  : 'text-[#B45309]'
+              }`}
+            >
+              {paymobError
+                ? 'تعذر الاتصال بخدمة Paymob'
+                : paymobInfo?.configured
+                ? 'متصلة وجاهزة'
+                : 'بانتظار مفاتيح Paymob الحقيقية'}
             </span>
           </div>
 
-          {!paymobInfo.configured ? (
-            <div className="p-4 rounded-xl bg-[#FEF6E7] border border-[#F59E0B]/30 text-xs text-[#92400E] space-y-1.5">
-              <p className="font-bold">لا يتم استخدام أي مفاتيح تجريبية أو دفع وهمي.</p>
-              <p>لتفعيل الدفع الإلكتروني الحقيقي، أضف المتغيرات التالية في <span dir="ltr" className="font-mono font-bold">Settings &gt; Secrets</span>:</p>
-              <p dir="ltr" className="font-mono text-[11px] pt-1 break-all">
-                {paymobInfo.missingEnvVars.join(' · ')}
-              </p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-              <div className="p-3 rounded-xl bg-[#F7F8FF] border border-[#E7EAF3]">
-                <p className="text-[#7B849A]">البطاقات / ميزة</p>
-                <p className={`font-bold mt-1 ${paymobInfo.cardReady ? 'text-[#16A36A]' : 'text-[#7B849A]'}`}>
-                  {paymobInfo.cardReady ? 'مفعّلة' : 'غير مكتملة'}
-                </p>
-              </div>
-              <div className="p-3 rounded-xl bg-[#F7F8FF] border border-[#E7EAF3]">
-                <p className="text-[#7B849A]">المحافظ الإلكترونية</p>
-                <p className={`font-bold mt-1 ${paymobInfo.walletReady ? 'text-[#16A36A]' : 'text-[#7B849A]'}`}>
-                  {paymobInfo.walletReady ? 'مفعّلة' : 'غير مكتملة'}
-                </p>
-              </div>
-              <div className="p-3 rounded-xl bg-[#F7F8FF] border border-[#E7EAF3]">
-                <p className="text-[#7B849A]">طلبات قيد الانتظار</p>
-                <p className="font-bold mt-1 tabular-nums">{paymobInfo.pendingOrdersCount}</p>
-              </div>
-              <div className="p-3 rounded-xl bg-[#F7F8FF] border border-[#E7EAF3]">
-                <p className="text-[#7B849A]">معاملات مؤكدة (Webhook)</p>
-                <p className="font-bold mt-1 tabular-nums">{paymobInfo.verifiedPayments.length}</p>
-              </div>
+          {paymobError && !paymobInfo && (
+            <div className="p-3.5 rounded-xl bg-[#FDECEC] border border-[#E5484D]/30 text-xs text-[#B42318]">
+              {paymobError}
             </div>
           )}
 
-          {paymobInfo.verifiedPayments.length > 0 && (
-            <div className="overflow-x-auto border border-[#E7EAF3] rounded-xl">
-              <table className="w-full text-xs text-start">
-                <thead className="bg-[#FAFBFD] text-[#7B849A]">
-                  <tr>
-                    <th className="px-3 py-2 text-start font-bold">رقم العملية</th>
-                    <th className="px-3 py-2 text-start font-bold">المستخدم</th>
-                    <th className="px-3 py-2 text-start font-bold">الباقة</th>
-                    <th className="px-3 py-2 text-start font-bold">المبلغ</th>
-                    <th className="px-3 py-2 text-start font-bold">تفعيل</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#F1F3FA]">
-                  {paymobInfo.verifiedPayments.map((tx) => (
-                    <tr key={tx.txId}>
-                      <td className="px-3 py-2 font-mono" dir="ltr">{tx.txId}</td>
-                      <td className="px-3 py-2">{tx.userName}</td>
-                      <td className="px-3 py-2 font-bold text-[#3346D3]">{PLAN_LABELS_AR[tx.planId]}</td>
-                      <td className="px-3 py-2 tabular-nums">{tx.amountEgp} ج.م</td>
-                      <td className="px-3 py-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setManualUid(tx.userUid);
-                            setManualEmail(tx.userEmail);
-                            setManualName(tx.userName);
-                            setAssignPlan(tx.planId);
-                            setAssignStatus('active');
-                            setAssignNote(`Paymob TX #${tx.txId}`);
-                            showToast('تم تعبئة بيانات المعاملة في نموذج التفعيل أدناه', 'info');
-                          }}
-                          className="text-[#3346D3] font-bold hover:underline cursor-pointer"
-                        >
-                          تعبئة للتفعيل
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+          {paymobInfo && (() => {
+            const missingVars = Array.isArray(paymobInfo.missingEnvVars) ? paymobInfo.missingEnvVars : [];
+            const verifiedTxs = Array.isArray(paymobInfo.verifiedPayments) ? paymobInfo.verifiedPayments : [];
+            return (
+              <>
+                {!paymobInfo.configured ? (
+                  <div className="p-4 rounded-xl bg-[#FEF6E7] border border-[#F59E0B]/30 text-xs text-[#92400E] space-y-1.5">
+                    <p className="font-bold">لا يتم استخدام أي مفاتيح تجريبية أو دفع وهمي.</p>
+                    <p>لتفعيل الدفع الإلكتروني الحقيقي، أضف المتغيرات التالية في <span dir="ltr" className="font-mono font-bold">Settings &gt; Secrets</span>:</p>
+                    {missingVars.length > 0 && (
+                      <p dir="ltr" className="font-mono text-[11px] pt-1 break-all">
+                        {missingVars.join(' · ')}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                    <div className="p-3 rounded-xl bg-[#F7F8FF] border border-[#E7EAF3]">
+                      <p className="text-[#7B849A]">البطاقات / ميزة</p>
+                      <p className={`font-bold mt-1 ${paymobInfo.cardReady ? 'text-[#16A36A]' : 'text-[#7B849A]'}`}>
+                        {paymobInfo.cardReady ? 'مفعّلة' : 'غير مكتملة'}
+                      </p>
+                    </div>
+                    <div className="p-3 rounded-xl bg-[#F7F8FF] border border-[#E7EAF3]">
+                      <p className="text-[#7B849A]">المحافظ الإلكترونية</p>
+                      <p className={`font-bold mt-1 ${paymobInfo.walletReady ? 'text-[#16A36A]' : 'text-[#7B849A]'}`}>
+                        {paymobInfo.walletReady ? 'مفعّلة' : 'غير مكتملة'}
+                      </p>
+                    </div>
+                    <div className="p-3 rounded-xl bg-[#F7F8FF] border border-[#E7EAF3]">
+                      <p className="text-[#7B849A]">طلبات قيد الانتظار</p>
+                      <p className="font-bold mt-1 tabular-nums">{paymobInfo.pendingOrdersCount ?? 0}</p>
+                    </div>
+                    <div className="p-3 rounded-xl bg-[#F7F8FF] border border-[#E7EAF3]">
+                      <p className="text-[#7B849A]">معاملات مؤكدة (Webhook)</p>
+                      <p className="font-bold mt-1 tabular-nums">{verifiedTxs.length}</p>
+                    </div>
+                  </div>
+                )}
+
+                {verifiedTxs.length > 0 && (
+                  <div className="overflow-x-auto border border-[#E7EAF3] rounded-xl">
+                    <table className="w-full text-xs text-start">
+                      <thead className="bg-[#FAFBFD] text-[#7B849A]">
+                        <tr>
+                          <th className="px-3 py-2 text-start font-bold">رقم العملية</th>
+                          <th className="px-3 py-2 text-start font-bold">المستخدم</th>
+                          <th className="px-3 py-2 text-start font-bold">الباقة</th>
+                          <th className="px-3 py-2 text-start font-bold">المبلغ</th>
+                          <th className="px-3 py-2 text-start font-bold">تفعيل</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#F1F3FA]">
+                        {verifiedTxs.map((tx) => (
+                          <tr key={tx.txId}>
+                            <td className="px-3 py-2 font-mono" dir="ltr">{tx.txId}</td>
+                            <td className="px-3 py-2">{tx.userName || tx.userEmail || tx.userUid}</td>
+                            <td className="px-3 py-2 font-bold text-[#3346D3]">{PLAN_LABELS_AR[tx.planId] || tx.planId}</td>
+                            <td className="px-3 py-2 tabular-nums">{tx.amountEgp} ج.م</td>
+                            <td className="px-3 py-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setManualUid(tx.userUid);
+                                  setManualEmail(tx.userEmail);
+                                  setManualName(tx.userName);
+                                  setAssignPlan(tx.planId);
+                                  setAssignStatus('active');
+                                  setAssignNote(`Paymob TX #${tx.txId}`);
+                                  showToast('تم تعبئة بيانات المعاملة في نموذج التفعيل أدناه', 'info');
+                                }}
+                                className="text-[#3346D3] font-bold hover:underline cursor-pointer"
+                              >
+                                تعبئة للتفعيل
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </>
+            );
+          })()}
         </div>
       )}
 
@@ -459,7 +695,8 @@ export function AdminMemoAiSection() {
         </div>
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
           {(['free', 'pro', 'premium'] as MemoAiPlanId[]).map((planId) => {
-            const p = config.plans[planId];
+            const p = config.plans?.[planId] || DEFAULT_MEMO_AI_CONFIG.plans[planId];
+            const featuresList = Array.isArray(p.featuresAr) ? p.featuresAr : [];
             return (
               <div key={planId} className="ds-card p-5 space-y-4">
                 <div className="flex items-center justify-between gap-2 border-b border-[#E7EAF3] pb-3">
@@ -467,7 +704,7 @@ export function AdminMemoAiSection() {
                   <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#55607A] cursor-pointer">
                     <input
                       type="checkbox"
-                      checked={p.isEnabled}
+                      checked={Boolean(p.isEnabled)}
                       onChange={(e) => updatePlanField(planId, 'isEnabled', e.target.checked)}
                       className="accent-[#3346D3]"
                     />
@@ -479,7 +716,7 @@ export function AdminMemoAiSection() {
                   <label className="text-xs font-semibold text-[#55607A]">اسم الباقة</label>
                   <input
                     type="text"
-                    value={p.nameAr}
+                    value={p.nameAr || ''}
                     onChange={(e) => updatePlanField(planId, 'nameAr', e.target.value)}
                     className={inputCls}
                   />
@@ -491,7 +728,7 @@ export function AdminMemoAiSection() {
                     <input
                       type="number"
                       min={0}
-                      value={p.priceEgp}
+                      value={p.priceEgp ?? 0}
                       onChange={(e) => updatePlanField(planId, 'priceEgp', Math.max(0, Number(e.target.value) || 0))}
                       className={inputCls}
                     />
@@ -501,7 +738,7 @@ export function AdminMemoAiSection() {
                     <input
                       type="number"
                       min={0}
-                      value={p.dailyLimit}
+                      value={p.dailyLimit ?? 0}
                       onChange={(e) => updatePlanField(planId, 'dailyLimit', Math.max(0, Math.floor(Number(e.target.value) || 0)))}
                       className={inputCls}
                     />
@@ -511,7 +748,7 @@ export function AdminMemoAiSection() {
                     <input
                       type="number"
                       min={0}
-                      value={p.monthlyLimit}
+                      value={p.monthlyLimit ?? 0}
                       onChange={(e) => updatePlanField(planId, 'monthlyLimit', Math.max(0, Math.floor(Number(e.target.value) || 0)))}
                       className={inputCls}
                     />
@@ -522,7 +759,7 @@ export function AdminMemoAiSection() {
                   <label className="text-xs font-semibold text-[#55607A]">المميزات (سطر لكل ميزة)</label>
                   <textarea
                     rows={3}
-                    value={p.featuresAr.join('\n')}
+                    value={featuresList.join('\n')}
                     onChange={(e) =>
                       updatePlanField(
                         planId,

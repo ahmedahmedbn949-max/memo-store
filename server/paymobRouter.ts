@@ -534,7 +534,7 @@ paymobRouter.post('/webhook', (req: Request, res: Response) => {
 paymobRouter.get('/admin/transactions', async (req: Request, res: Response) => {
   const caller = await verifyCaller(req, res);
   if (!caller) return;
-  if (caller.email !== ROOT_ADMIN_EMAIL) {
+  if (caller.email.toLowerCase() !== ROOT_ADMIN_EMAIL.toLowerCase()) {
     res.status(403).json({ error: 'admin_only', message: 'هذا القسم مخصص لإدارة المنصة فقط.' });
     return;
   }

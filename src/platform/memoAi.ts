@@ -739,35 +739,165 @@ export async function recordMonotonicUsage(
 }
 
 // --- Admin Management Helpers ---
+const ALLOWED_MEMO_AI_MODELS: MemoAiModel[] = ['gemini-helium', 'gemini-4-hydrogen', 'gemini-3.5-flash-lite'];
+const ALLOWED_PLAN_IDS: MemoAiPlanId[] = ['free', 'pro', 'premium'];
+const ALLOWED_ROLES: MemoAiRole[] = ['admin', 'merchant', 'affiliate', 'pending'];
+const ALLOWED_SUB_STATUSES: MemoAiSubscriptionStatus[] = ['active', 'suspended', 'expired'];
+const SAFE_ID_REGEX = /^[a-zA-Z0-9_-]{1,128}$/;
+
+function normalizeModel(value: unknown): MemoAiModel {
+  return typeof value === 'string' && ALLOWED_MEMO_AI_MODELS.includes(value as MemoAiModel)
+    ? (value as MemoAiModel)
+    : DEFAULT_MEMO_AI_CONFIG.model;
+}
+
+function normalizeNonNegativeInt(value: unknown, fallback: number, max = 1000000): number {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(0, Math.min(max, Math.floor(n)));
+}
+
+function normalizePlanConfig(planId: MemoAiPlanId, raw: unknown): MemoAiPlanConfig {
+  const fallback = DEFAULT_MEMO_AI_CONFIG.plans[planId];
+  const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  let featuresAr: string[];
+  if (Array.isArray(src.featuresAr)) {
+    featuresAr = src.featuresAr
+      .filter((item): item is string => typeof item === 'string')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 20);
+  } else if (typeof src.featuresAr === 'string' && src.featuresAr.trim()) {
+    featuresAr = src.featuresAr
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 20);
+  } else {
+    featuresAr = [...fallback.featuresAr];
+  }
+
+  return {
+    id: planId,
+    nameAr: typeof src.nameAr === 'string' && src.nameAr.trim() ? src.nameAr.trim().slice(0, 80) : fallback.nameAr,
+    priceEgp: normalizeNonNegativeInt(src.priceEgp, fallback.priceEgp, 1000000),
+    dailyLimit: normalizeNonNegativeInt(src.dailyLimit, fallback.dailyLimit, 100000),
+    monthlyLimit: normalizeNonNegativeInt(src.monthlyLimit, fallback.monthlyLimit, 1000000),
+    featuresAr,
+    isEnabled: typeof src.isEnabled === 'boolean' ? src.isEnabled : fallback.isEnabled,
+  };
+}
+
+export function normalizeMemoAiConfig(raw: unknown): MemoAiConfig {
+  const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const rawPlans = src.plans && typeof src.plans === 'object' ? (src.plans as Record<string, unknown>) : {};
+  const retentionRaw = Number(src.retentionDays);
+  const retentionDays = Number.isFinite(retentionRaw)
+    ? Math.max(1, Math.min(365, Math.floor(retentionRaw)))
+    : DEFAULT_MEMO_AI_CONFIG.retentionDays;
+
+  return {
+    enabled: typeof src.enabled === 'boolean' ? src.enabled : DEFAULT_MEMO_AI_CONFIG.enabled,
+    merchantEnabled:
+      typeof src.merchantEnabled === 'boolean' ? src.merchantEnabled : DEFAULT_MEMO_AI_CONFIG.merchantEnabled,
+    affiliateEnabled:
+      typeof src.affiliateEnabled === 'boolean' ? src.affiliateEnabled : DEFAULT_MEMO_AI_CONFIG.affiliateEnabled,
+    adminEnabled: typeof src.adminEnabled === 'boolean' ? src.adminEnabled : DEFAULT_MEMO_AI_CONFIG.adminEnabled,
+    model: normalizeModel(src.model),
+    retentionDays,
+    plans: {
+      free: normalizePlanConfig('free', rawPlans.free),
+      pro: normalizePlanConfig('pro', rawPlans.pro),
+      premium: normalizePlanConfig('premium', rawPlans.premium),
+    },
+    updatedAt: (src.updatedAt as Timestamp | string | null) ?? null,
+  };
+}
+
+function normalizeSubscriptionRecord(docId: string, raw: unknown): MemoAiSubscription {
+  const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const planId =
+    typeof src.planId === 'string' && ALLOWED_PLAN_IDS.includes(src.planId as MemoAiPlanId)
+      ? (src.planId as MemoAiPlanId)
+      : 'free';
+  const status =
+    typeof src.status === 'string' && ALLOWED_SUB_STATUSES.includes(src.status as MemoAiSubscriptionStatus)
+      ? (src.status as MemoAiSubscriptionStatus)
+      : 'expired';
+
+  return {
+    userUid: typeof src.userUid === 'string' && src.userUid.trim() ? src.userUid : docId,
+    userEmail: typeof src.userEmail === 'string' ? src.userEmail : '',
+    userName: typeof src.userName === 'string' ? src.userName : '',
+    planId,
+    status,
+    expiresAt: typeof src.expiresAt === 'string' ? src.expiresAt : '',
+    note: typeof src.note === 'string' ? src.note : '',
+    updatedByUid: typeof src.updatedByUid === 'string' ? src.updatedByUid : '',
+    createdAt: (src.createdAt as Timestamp | null) ?? null,
+    updatedAt: (src.updatedAt as Timestamp | null) ?? null,
+  };
+}
+
+function normalizeUsageRecord(docId: string, raw: unknown): MemoAiUsage {
+  const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const userRole =
+    typeof src.userRole === 'string' && ALLOWED_ROLES.includes(src.userRole as MemoAiRole)
+      ? (src.userRole as MemoAiRole)
+      : 'pending';
+  const planId =
+    typeof src.planId === 'string' && ALLOWED_PLAN_IDS.includes(src.planId as MemoAiPlanId)
+      ? (src.planId as MemoAiPlanId)
+      : 'free';
+
+  return {
+    userUid: typeof src.userUid === 'string' && src.userUid.trim() ? src.userUid : docId,
+    userRole,
+    planId,
+    dailyDate: typeof src.dailyDate === 'string' ? src.dailyDate : '',
+    dailyCount: normalizeNonNegativeInt(src.dailyCount, 0, 100000),
+    monthlyKey: typeof src.monthlyKey === 'string' ? src.monthlyKey : '',
+    monthlyCount: normalizeNonNegativeInt(src.monthlyCount, 0, 1000000),
+    totalCount: normalizeNonNegativeInt(src.totalCount, 0, 10000000),
+    updatedAt: (src.updatedAt as Timestamp | null) ?? null,
+  };
+}
+
 export async function adminLoadMemoAiConfig(): Promise<MemoAiConfig> {
   const snap = await getDoc(doc(db, 'memo_ai_config', 'main'));
-  if (!snap.exists()) return DEFAULT_MEMO_AI_CONFIG;
-  const raw = snap.data() as Partial<MemoAiConfig>;
+  if (!snap.exists()) return normalizeMemoAiConfig(DEFAULT_MEMO_AI_CONFIG);
+  return normalizeMemoAiConfig(snap.data());
+}
+
+export async function adminLoadMemoAiConfigWithMeta(): Promise<{ config: MemoAiConfig; exists: boolean }> {
+  const snap = await getDoc(doc(db, 'memo_ai_config', 'main'));
+  if (!snap.exists()) {
+    return { config: normalizeMemoAiConfig(DEFAULT_MEMO_AI_CONFIG), exists: false };
+  }
+  return { config: normalizeMemoAiConfig(snap.data()), exists: true };
+}
+
+export function buildMemoAiConfigWritePayload(config: MemoAiConfig): Omit<MemoAiConfig, 'updatedAt'> {
+  const normalized = normalizeMemoAiConfig(config);
   return {
-    enabled: raw.enabled ?? DEFAULT_MEMO_AI_CONFIG.enabled,
-    merchantEnabled: raw.merchantEnabled ?? DEFAULT_MEMO_AI_CONFIG.merchantEnabled,
-    affiliateEnabled: raw.affiliateEnabled ?? DEFAULT_MEMO_AI_CONFIG.affiliateEnabled,
-    adminEnabled: raw.adminEnabled ?? DEFAULT_MEMO_AI_CONFIG.adminEnabled,
-    model: raw.model || DEFAULT_MEMO_AI_CONFIG.model,
-    retentionDays: raw.retentionDays ?? DEFAULT_MEMO_AI_CONFIG.retentionDays,
+    enabled: Boolean(normalized.enabled),
+    merchantEnabled: Boolean(normalized.merchantEnabled),
+    affiliateEnabled: Boolean(normalized.affiliateEnabled),
+    adminEnabled: Boolean(normalized.adminEnabled),
+    model: normalized.model,
+    retentionDays: normalized.retentionDays,
     plans: {
-      free: { ...DEFAULT_MEMO_AI_CONFIG.plans.free, ...(raw.plans?.free || {}) },
-      pro: { ...DEFAULT_MEMO_AI_CONFIG.plans.pro, ...(raw.plans?.pro || {}) },
-      premium: { ...DEFAULT_MEMO_AI_CONFIG.plans.premium, ...(raw.plans?.premium || {}) },
+      free: normalized.plans.free,
+      pro: normalized.plans.pro,
+      premium: normalized.plans.premium,
     },
-    updatedAt: raw.updatedAt || null,
   };
 }
 
 export async function adminSaveMemoAiConfig(config: MemoAiConfig): Promise<void> {
+  const payload = buildMemoAiConfigWritePayload(config);
   await setDoc(doc(db, 'memo_ai_config', 'main'), {
-    enabled: Boolean(config.enabled),
-    merchantEnabled: Boolean(config.merchantEnabled),
-    affiliateEnabled: Boolean(config.affiliateEnabled),
-    adminEnabled: Boolean(config.adminEnabled),
-    model: config.model,
-    retentionDays: Math.max(1, Math.min(365, Math.floor(Number(config.retentionDays) || 90))),
-    plans: config.plans,
+    ...payload,
     updatedAt: serverTimestamp(),
   });
 }
@@ -784,12 +914,14 @@ export async function adminLoadMemoAiOverview(): Promise<{
     getDocs(query(collection(db, 'memo_ai_conversations'), limit(500))),
   ]);
 
-  const subscriptions = subSnap.docs.map((d) => d.data() as MemoAiSubscription);
-  const usages = usageSnap.docs.map((d) => d.data() as MemoAiUsage);
+  const subscriptions = subSnap.docs.map((d) => normalizeSubscriptionRecord(d.id, d.data()));
+  const usages = usageSnap.docs.map((d) => normalizeUsageRecord(d.id, d.data()));
   let messageCount = 0;
   for (const d of convSnap.docs) {
-    const mc = (d.data() as MemoAiConversation).messageCount;
-    if (typeof mc === 'number') messageCount += mc;
+    const mc = (d.data() as Partial<MemoAiConversation> | undefined)?.messageCount;
+    if (typeof mc === 'number' && Number.isFinite(mc) && mc > 0) {
+      messageCount += Math.floor(mc);
+    }
   }
 
   return {
@@ -810,29 +942,37 @@ export async function adminSetUserSubscription(params: {
   note: string;
   adminUid: string;
 }): Promise<void> {
-  const ref = doc(db, 'memo_ai_subscriptions', params.userUid);
+  const cleanUid = params.userUid.trim();
+  if (!SAFE_ID_REGEX.test(cleanUid)) {
+    throw new Error('معرّف المستخدم (UID) غير صالح. يجب أن يحتوي على حروف إنجليزية وأرقام أو _ أو - فقط.');
+  }
+  const cleanAdminUid = params.adminUid.trim();
+  if (!SAFE_ID_REGEX.test(cleanAdminUid)) {
+    throw new Error('تعذر التحقق من معرّف حساب الإدارة.');
+  }
+  const ref = doc(db, 'memo_ai_subscriptions', cleanUid);
   const existing = await getDoc(ref);
   if (existing.exists()) {
     await updateDoc(ref, {
       userEmail: params.userEmail.slice(0, 160),
       userName: params.userName.slice(0, 120),
-      planId: params.planId,
-      status: params.status,
+      planId: ALLOWED_PLAN_IDS.includes(params.planId) ? params.planId : 'free',
+      status: ALLOWED_SUB_STATUSES.includes(params.status) ? params.status : 'active',
       expiresAt: params.expiresAt.slice(0, 40),
       note: params.note.slice(0, 300),
-      updatedByUid: params.adminUid,
+      updatedByUid: cleanAdminUid,
       updatedAt: serverTimestamp(),
     });
   } else {
     await setDoc(ref, {
-      userUid: params.userUid,
+      userUid: cleanUid,
       userEmail: params.userEmail.slice(0, 160),
       userName: params.userName.slice(0, 120),
-      planId: params.planId,
-      status: params.status,
+      planId: ALLOWED_PLAN_IDS.includes(params.planId) ? params.planId : 'free',
+      status: ALLOWED_SUB_STATUSES.includes(params.status) ? params.status : 'active',
       expiresAt: params.expiresAt.slice(0, 40),
       note: params.note.slice(0, 300),
-      updatedByUid: params.adminUid,
+      updatedByUid: cleanAdminUid,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -840,11 +980,17 @@ export async function adminSetUserSubscription(params: {
 }
 
 export async function adminResetUserUsage(userUid: string, userRole: MemoAiRole, planId: MemoAiPlanId): Promise<void> {
-  const ref = doc(db, 'memo_ai_usage', userUid);
+  const cleanUid = userUid.trim();
+  if (!SAFE_ID_REGEX.test(cleanUid)) {
+    throw new Error('معرّف المستخدم غير صالح.');
+  }
+  const safeRole: MemoAiRole = ALLOWED_ROLES.includes(userRole) ? userRole : 'pending';
+  const safePlan: MemoAiPlanId = ALLOWED_PLAN_IDS.includes(planId) ? planId : 'free';
+  const ref = doc(db, 'memo_ai_usage', cleanUid);
   await setDoc(ref, {
-    userUid,
-    userRole,
-    planId,
+    userUid: cleanUid,
+    userRole: safeRole,
+    planId: safePlan,
     dailyDate: new Date().toISOString().slice(0, 10),
     dailyCount: 0,
     monthlyKey: new Date().toISOString().slice(0, 7),
@@ -852,6 +998,112 @@ export async function adminResetUserUsage(userUid: string, userRole: MemoAiRole,
     totalCount: 0,
     updatedAt: serverTimestamp(),
   });
+}
+
+// --- Shared JSON API Request Helper (timeout + single 401 refresh + HTML/empty/invalid JSON guard) ---
+async function fetchValidatedJson(
+  user: User,
+  url: string,
+  options: { method?: 'GET' | 'POST'; body?: unknown; timeoutMs?: number; label: string }
+): Promise<{ ok: boolean; status: number; data: any; errorMessage?: string; errorCode?: string }> {
+  const runRequest = async (forceRefreshToken: boolean) => {
+    const token = await user.getIdToken(forceRefreshToken);
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${token}`,
+      Accept: 'application/json',
+    };
+    if (options.body !== undefined) {
+      headers['Content-Type'] = 'application/json';
+    }
+    return fetchWithTimeout(
+      url,
+      {
+        method: options.method || 'GET',
+        headers,
+        body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      },
+      options.timeoutMs ?? 20000
+    );
+  };
+
+  let res = await runRequest(false);
+  if (res.status === 401) {
+    console.warn(`[Memo AI] ${options.label} returned 401; retrying once with refreshed ID token`);
+    res = await runRequest(true);
+  }
+
+  const inspected = await inspectResponseBody(res);
+
+  if (!res.ok) {
+    const serverMessage =
+      inspected.kind === 'json' && typeof inspected.data?.message === 'string' ? inspected.data.message : undefined;
+    const errorCode =
+      inspected.kind === 'json' && typeof inspected.data?.errorCode === 'string'
+        ? inspected.data.errorCode
+        : inspected.kind === 'json' && typeof inspected.data?.error === 'string'
+        ? inspected.data.error
+        : `http_${res.status}`;
+    console.error(`[Memo AI] ${options.label} HTTP error:`, {
+      status: res.status,
+      contentType: inspected.contentType,
+      kind: inspected.kind,
+      code: errorCode,
+      preview: inspected.kind === 'html' ? 'HTML_BODY' : inspected.preview.slice(0, 80),
+    });
+    return {
+      ok: false,
+      status: res.status,
+      data: inspected.kind === 'json' ? inspected.data : null,
+      errorCode,
+      errorMessage: getArabicHttpErrorMessage(res.status, serverMessage),
+    };
+  }
+
+  if (inspected.kind === 'html') {
+    console.error(`[Memo AI] ${options.label} returned HTML instead of JSON:`, {
+      status: res.status,
+      contentType: inspected.contentType,
+      redirected: res.redirected,
+    });
+    return {
+      ok: false,
+      status: res.status,
+      data: null,
+      errorCode: 'html_response',
+      errorMessage: 'وصلت صفحة ويب (HTML) بدلاً من استجابة الخادم (JSON). تأكد من تشغيل خادم المنصة الخلفي.',
+    };
+  }
+
+  if (inspected.kind === 'empty') {
+    console.error(`[Memo AI] ${options.label} returned empty body:`, {
+      status: res.status,
+      contentType: inspected.contentType,
+    });
+    return {
+      ok: false,
+      status: res.status,
+      data: null,
+      errorCode: 'empty_response',
+      errorMessage: 'وصلت استجابة فارغة من الخادم. يرجى المحاولة مرة أخرى.',
+    };
+  }
+
+  if (inspected.kind !== 'json' || !inspected.data || typeof inspected.data !== 'object') {
+    console.error(`[Memo AI] ${options.label} returned invalid JSON:`, {
+      status: res.status,
+      contentType: inspected.contentType,
+      bodyLength: inspected.bodyLength,
+    });
+    return {
+      ok: false,
+      status: res.status,
+      data: null,
+      errorCode: 'invalid_json',
+      errorMessage: 'تعذر قراءة استجابة الخادم (تنسيق JSON غير صالح).',
+    };
+  }
+
+  return { ok: true, status: res.status, data: inspected.data };
 }
 
 // --- Admin Live Gemini Diagnostic & Egypt Paymob Payment Helpers ---
@@ -868,23 +1120,31 @@ export async function adminTestGeminiConnection(
   user: User,
   model: MemoAiModel
 ): Promise<GeminiDiagnosticResult> {
-  const token = await user.getIdToken();
-  const res = await fetch('/api/memo-ai/admin/test-connection', {
+  const safeModel = normalizeModel(model);
+  const result = await fetchValidatedJson(user, '/api/memo-ai/admin/test-connection', {
     method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ model }),
+    body: { model: safeModel },
+    timeoutMs: 30000,
+    label: '/admin/test-connection',
   });
-  const data = await res.json().catch(() => ({}));
+
+  if (!result.ok || !result.data) {
+    return {
+      ok: false,
+      model: safeModel,
+      errorCode: result.errorCode,
+      message: result.errorMessage || 'تعذر اختبار اتصال Gemini.',
+    };
+  }
+
+  const data = result.data;
   return {
-    ok: Boolean(res.ok && data?.ok),
-    model: data?.model || model,
-    latencyMs: typeof data?.latencyMs === 'number' ? data.latencyMs : undefined,
-    sample: typeof data?.sample === 'string' ? data.sample : undefined,
-    errorCode: typeof data?.errorCode === 'string' ? data.errorCode : undefined,
-    message: typeof data?.message === 'string' ? data.message : 'تعذر اختبار اتصال Gemini.',
+    ok: Boolean(data.ok),
+    model: typeof data.model === 'string' ? data.model : safeModel,
+    latencyMs: typeof data.latencyMs === 'number' && Number.isFinite(data.latencyMs) ? data.latencyMs : undefined,
+    sample: typeof data.sample === 'string' ? data.sample : undefined,
+    errorCode: typeof data.errorCode === 'string' ? data.errorCode : undefined,
+    message: typeof data.message === 'string' && data.message.trim() ? data.message : 'تعذر اختبار اتصال Gemini.',
   };
 }
 
@@ -901,15 +1161,33 @@ export interface PaymobStatusResponse {
 }
 
 export async function fetchPaymentStatus(user: User): Promise<PaymobStatusResponse> {
-  const token = await user.getIdToken();
-  const res = await fetch('/api/memo-ai/payments/status', {
-    headers: { Authorization: `Bearer ${token}` },
+  const result = await fetchValidatedJson(user, '/api/memo-ai/payments/status', {
+    method: 'GET',
+    timeoutMs: 20000,
+    label: '/payments/status',
   });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(data?.message || 'تعذر قراءة حالة بوابة الدفع.');
+  if (!result.ok || !result.data) {
+    throw new Error(result.errorMessage || 'تعذر قراءة حالة بوابة الدفع.');
   }
-  return data as PaymobStatusResponse;
+  const d = result.data;
+  if (typeof d.configured !== 'boolean') {
+    throw new Error('استجابة حالة بوابة الدفع غير مكتملة.');
+  }
+  return {
+    provider: 'paymob',
+    providerLabelAr: typeof d.providerLabelAr === 'string' ? d.providerLabelAr : 'Paymob (مصر)',
+    configured: d.configured,
+    cardReady: Boolean(d.cardReady),
+    walletReady: Boolean(d.walletReady),
+    supportedMethods: Array.isArray(d.supportedMethods)
+      ? d.supportedMethods.filter((m: unknown): m is 'card' | 'wallet' => m === 'card' || m === 'wallet')
+      : [],
+    missingEnvVars: Array.isArray(d.missingEnvVars)
+      ? d.missingEnvVars.filter((item: unknown): item is string => typeof item === 'string')
+      : [],
+    autoFirestoreActivationReady: Boolean(d.autoFirestoreActivationReady),
+    noteAr: typeof d.noteAr === 'string' ? d.noteAr : '',
+  };
 }
 
 export interface PaymobCheckoutResponse {
@@ -928,24 +1206,24 @@ export async function startPaymobCheckout(params: {
   paymentMethod: 'card' | 'wallet';
   walletPhone?: string;
 }): Promise<PaymobCheckoutResponse> {
-  const token = await params.user.getIdToken();
-  const res = await fetch('/api/memo-ai/payments/checkout', {
+  const result = await fetchValidatedJson(params.user, '/api/memo-ai/payments/checkout', {
     method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
+    body: {
       planId: params.planId,
       paymentMethod: params.paymentMethod,
       walletPhone: params.walletPhone || undefined,
-    }),
+    },
+    timeoutMs: 30000,
+    label: '/payments/checkout',
   });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(data?.message || 'تعذر بدء عملية الدفع.');
+  if (!result.ok || !result.data) {
+    throw new Error(result.errorMessage || 'تعذر بدء عملية الدفع.');
   }
-  return data as PaymobCheckoutResponse;
+  const d = result.data;
+  if (typeof d.merchantOrderId !== 'string' || (d.planId !== 'pro' && d.planId !== 'premium')) {
+    throw new Error('استجابة بوابة الدفع غير مكتملة.');
+  }
+  return d as PaymobCheckoutResponse;
 }
 
 export interface VerifiedPaymobTx {
@@ -963,21 +1241,68 @@ export interface VerifiedPaymobTx {
   verifiedAt: string;
 }
 
-export async function adminFetchPaymobOverview(user: User): Promise<{
+export interface PaymobAdminOverview {
   configured: boolean;
   cardReady: boolean;
   walletReady: boolean;
   missingEnvVars: string[];
   pendingOrdersCount: number;
   verifiedPayments: VerifiedPaymobTx[];
-}> {
-  const token = await user.getIdToken();
-  const res = await fetch('/api/memo-ai/payments/admin/transactions', {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(data?.message || 'تعذر تحميل حالة معاملات Paymob.');
-  }
-  return data;
 }
+
+export function normalizePaymobAdminOverview(raw: unknown): PaymobAdminOverview | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const d = raw as Record<string, unknown>;
+  if (typeof d.configured !== 'boolean') return null;
+
+  const missingEnvVars = Array.isArray(d.missingEnvVars)
+    ? d.missingEnvVars.filter((item): item is string => typeof item === 'string')
+    : [];
+
+  const verifiedPayments: VerifiedPaymobTx[] = Array.isArray(d.verifiedPayments)
+    ? d.verifiedPayments
+        .filter((tx): tx is Record<string, unknown> => Boolean(tx && typeof tx === 'object'))
+        .map((tx) => ({
+          txId: typeof tx.txId === 'string' ? tx.txId : String(tx.txId ?? ''),
+          merchantOrderId: typeof tx.merchantOrderId === 'string' ? tx.merchantOrderId : '',
+          paymobOrderId: typeof tx.paymobOrderId === 'string' ? tx.paymobOrderId : '',
+          userUid: typeof tx.userUid === 'string' ? tx.userUid : '',
+          userEmail: typeof tx.userEmail === 'string' ? tx.userEmail : '',
+          userName: typeof tx.userName === 'string' ? tx.userName : '',
+          planId: (tx.planId === 'premium' ? 'premium' : 'pro') as 'pro' | 'premium',
+          amountEgp: typeof tx.amountEgp === 'number' && Number.isFinite(tx.amountEgp) ? tx.amountEgp : 0,
+          currency: typeof tx.currency === 'string' ? tx.currency : 'EGP',
+          paymentMethodType: typeof tx.paymentMethodType === 'string' ? tx.paymentMethodType : '',
+          status: typeof tx.status === 'string' ? tx.status : '',
+          verifiedAt: typeof tx.verifiedAt === 'string' ? tx.verifiedAt : '',
+        }))
+        .filter((tx) => Boolean(tx.txId))
+    : [];
+
+  return {
+    configured: d.configured,
+    cardReady: Boolean(d.cardReady),
+    walletReady: Boolean(d.walletReady),
+    missingEnvVars,
+    pendingOrdersCount: normalizeNonNegativeInt(d.pendingOrdersCount, 0, 1000000),
+    verifiedPayments,
+  };
+}
+
+export async function adminFetchPaymobOverview(user: User): Promise<PaymobAdminOverview> {
+  const result = await fetchValidatedJson(user, '/api/memo-ai/payments/admin/transactions', {
+    method: 'GET',
+    timeoutMs: 20000,
+    label: '/payments/admin/transactions',
+  });
+  if (!result.ok || !result.data) {
+    throw new Error(result.errorMessage || 'تعذر تحميل حالة معاملات Paymob.');
+  }
+  const normalized = normalizePaymobAdminOverview(result.data);
+  if (!normalized) {
+    console.error('[Memo AI] /payments/admin/transactions JSON schema mismatch');
+    throw new Error('بيانات بوابة الدفع الواردة من الخادم غير مكتملة.');
+  }
+  return normalized;
+}
+
