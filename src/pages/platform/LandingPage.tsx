@@ -289,6 +289,13 @@ export function LandingPage() {
                       >
                         انضم كمسوق
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => navigate('/join-merchant')}
+                        className="px-6 py-3 text-sm ds-btn-secondary cursor-pointer whitespace-nowrap"
+                      >
+                        انضم كتاجر
+                      </button>
                     </>
                   ) : (
                     <>
