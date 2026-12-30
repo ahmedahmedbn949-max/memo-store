@@ -272,10 +272,16 @@ async function fsGetDoc(docPath: string, idToken: string): Promise<Record<string
     const res = await fetch(`${FIRESTORE_REST_BASE}/${docPath}`, {
       headers: { Authorization: `Bearer ${idToken}` },
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      if (res.status !== 404) {
+        console.warn('[Memo AI] fsGetDoc non-OK', { status: res.status, path: docPath.split('/')[0] });
+      }
+      return null;
+    }
     const json = await res.json();
     return fromFsDoc(json);
-  } catch {
+  } catch (err: any) {
+    console.warn('[Memo AI] fsGetDoc failed', { path: docPath.split('/')[0], message: err?.message || String(err) });
     return null;
   }
 }
@@ -318,11 +324,15 @@ async function fsRunQuery(
       },
       body: JSON.stringify({ structuredQuery }),
     });
-    if (!res.ok) return [];
+    if (!res.ok) {
+      console.warn('[Memo AI] fsRunQuery non-OK', { status: res.status, collectionId });
+      return [];
+    }
     const rows = (await res.json()) as any[];
     if (!Array.isArray(rows)) return [];
     return rows.map((r) => fromFsDoc(r.document)).filter(Boolean) as Array<Record<string, any>>;
-  } catch {
+  } catch (err: any) {
+    console.warn('[Memo AI] fsRunQuery failed', { collectionId, message: err?.message || String(err) });
     return [];
   }
 }
@@ -446,7 +456,7 @@ async function authenticateRequest(req: Request, res: Response): Promise<AuthedU
 }
 
 async function detectRoleAndProfiles(authUser: AuthedUser) {
-  if (authUser.email === ROOT_ADMIN_EMAIL) {
+  if (authUser.email.toLowerCase() === ROOT_ADMIN_EMAIL.toLowerCase()) {
     return {
       role: 'admin' as DetectedRole,
       displayName: authUser.name || 'إدارة MemoStore Affiliate',
@@ -1074,7 +1084,7 @@ memoAiRouter.post('/chat', async (req: Request, res: Response) => {
 memoAiRouter.post('/admin/test-connection', async (req: Request, res: Response) => {
   const authUser = await authenticateRequest(req, res);
   if (!authUser) return;
-  if (authUser.email !== ROOT_ADMIN_EMAIL) {
+  if (authUser.email.toLowerCase() !== ROOT_ADMIN_EMAIL.toLowerCase()) {
     res.status(403).json({ error: 'admin_only', message: 'هذا الفحص مخصص لإدارة المنصة فقط.' });
     return;
   }

@@ -5,7 +5,6 @@ import {
   getDoc,
   getDocs,
   limit,
-  orderBy,
   query,
   serverTimestamp,
   setDoc,
@@ -199,16 +198,50 @@ function makeSafeId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${rand}`;
 }
 
+function isValidMemoAiContext(value: unknown): value is MemoAiContextResponse {
+  if (!value || typeof value !== 'object') return false;
+  const v = value as Record<string, any>;
+  if (!v.user || typeof v.user.uid !== 'string' || typeof v.user.role !== 'string') return false;
+  if (!['admin', 'merchant', 'affiliate', 'pending'].includes(v.user.role)) return false;
+  if (!v.plan || typeof v.plan.id !== 'string' || typeof v.plan.nameAr !== 'string') return false;
+  if (typeof v.plan.dailyLimit !== 'number' || typeof v.plan.monthlyLimit !== 'number') return false;
+  if (!v.usage || typeof v.usage.dailyRemaining !== 'number' || typeof v.usage.monthlyRemaining !== 'number') return false;
+  if (!Array.isArray(v.shortcuts) || !Array.isArray(v.plans)) return false;
+  return true;
+}
+
+async function parseJsonResponseSafely(res: Response): Promise<{ okJson: boolean; data: any }> {
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
+  if (!contentType.includes('application/json')) {
+    return { okJson: false, data: null };
+  }
+  try {
+    return { okJson: true, data: await res.json() };
+  } catch {
+    return { okJson: false, data: null };
+  }
+}
+
 export async function fetchMemoAiContext(user: User): Promise<MemoAiContextResponse> {
   const token = await user.getIdToken();
   const res = await fetch('/api/memo-ai/context', {
     headers: { Authorization: `Bearer ${token}` },
   });
-  const data = await res.json().catch(() => ({}));
+  const { okJson, data } = await parseJsonResponseSafely(res);
   if (!res.ok) {
-    throw new Error(data?.message || 'تعذر تحميل إعدادات Memo AI.');
+    throw new Error(
+      (okJson && typeof data?.message === 'string' && data.message) ||
+        'تعذر تحميل إعدادات Memo AI. يرجى المحاولة مرة أخرى.'
+    );
   }
-  return data as MemoAiContextResponse;
+  if (!okJson || !isValidMemoAiContext(data)) {
+    console.error('[Memo AI] Invalid context payload received from /api/memo-ai/context', {
+      status: res.status,
+      contentType: res.headers.get('content-type') || '',
+    });
+    throw new Error('تعذر الاتصال بخادم Memo AI (استجابة غير صالحة). يرجى المحاولة مرة أخرى.');
+  }
+  return data;
 }
 
 export interface StreamChatParams {
@@ -244,8 +277,17 @@ export async function streamMemoAiChat(params: StreamChatParams): Promise<{
   });
 
   if (!res.ok) {
-    const errJson = await res.json().catch(() => ({}));
-    throw new Error(errJson?.message || 'تعذر إرسال الرسالة إلى Memo AI.');
+    const { okJson, data: errJson } = await parseJsonResponseSafely(res);
+    throw new Error(
+      (okJson && typeof errJson?.message === 'string' && errJson.message) ||
+        'تعذر إرسال الرسالة إلى Memo AI.'
+    );
+  }
+
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
+  if (!contentType.includes('text/event-stream')) {
+    console.error('[Memo AI] Unexpected chat content-type:', { status: res.status, contentType });
+    throw new Error('تعذر الاتصال بخادم المحادثة (استجابة غير صالحة). لم يتم خصم أي رسالة من رصيدك.');
   }
 
   const reader = res.body?.getReader();
@@ -323,22 +365,26 @@ export async function streamMemoAiChat(params: StreamChatParams): Promise<{
 
 // --- Firestore Conversation & Message Persistence (Strictly Owner-Scoped) ---
 export async function listUserConversations(userUid: string): Promise<MemoAiConversation[]> {
+  if (!userUid) return [];
   const q = query(
     collection(db, 'memo_ai_conversations'),
     where('userUid', '==', userUid),
-    orderBy('updatedAt', 'desc'),
     limit(40)
   );
-  const snap = await getDocs(q).catch(async () => {
-    // Fallback without composite index requirement
-    const fallback = query(
-      collection(db, 'memo_ai_conversations'),
-      where('userUid', '==', userUid),
-      limit(40)
-    );
-    return getDocs(fallback);
+  const snap = await getDocs(q);
+  const list = snap.docs.map((d) => {
+    const raw = d.data() as Partial<MemoAiConversation>;
+    return {
+      id: d.id,
+      userUid: raw.userUid || userUid,
+      userRole: raw.userRole || 'pending',
+      title: typeof raw.title === 'string' && raw.title.trim() ? raw.title : 'محادثة',
+      messageCount: typeof raw.messageCount === 'number' ? raw.messageCount : 0,
+      lastMessagePreview: typeof raw.lastMessagePreview === 'string' ? raw.lastMessagePreview : '',
+      createdAt: raw.createdAt ?? null,
+      updatedAt: raw.updatedAt ?? null,
+    } as MemoAiConversation;
   });
-  const list = snap.docs.map((d) => ({ ...(d.data() as MemoAiConversation), id: d.id }));
   list.sort((a, b) => {
     const ta = a.updatedAt && typeof a.updatedAt.toMillis === 'function' ? a.updatedAt.toMillis() : 0;
     const tb = b.updatedAt && typeof b.updatedAt.toMillis === 'function' ? b.updatedAt.toMillis() : 0;
@@ -351,13 +397,26 @@ export async function listConversationMessages(
   conversationId: string,
   userUid: string
 ): Promise<MemoAiMessage[]> {
+  if (!conversationId || !userUid) return [];
   const q = query(
     collection(db, 'memo_ai_conversations', conversationId, 'messages'),
     where('userUid', '==', userUid),
     limit(120)
   );
   const snap = await getDocs(q);
-  const items = snap.docs.map((d) => ({ ...(d.data() as MemoAiMessage), id: d.id }));
+  const items = snap.docs.map((d) => {
+    const raw = d.data() as Partial<MemoAiMessage>;
+    return {
+      id: d.id,
+      conversationId: typeof raw.conversationId === 'string' ? raw.conversationId : conversationId,
+      userUid: typeof raw.userUid === 'string' ? raw.userUid : userUid,
+      sender: raw.sender === 'user' ? 'user' : 'assistant',
+      content: typeof raw.content === 'string' ? raw.content : '',
+      model: typeof raw.model === 'string' ? raw.model : '',
+      isError: Boolean(raw.isError),
+      createdAt: raw.createdAt ?? null,
+    } as MemoAiMessage;
+  });
   items.sort((a, b) => {
     const ta = a.createdAt && typeof a.createdAt.toMillis === 'function' ? a.createdAt.toMillis() : 0;
     const tb = b.createdAt && typeof b.createdAt.toMillis === 'function' ? b.createdAt.toMillis() : 0;

@@ -197,17 +197,27 @@ export function MemoAiPage() {
 
   const loadContextAndConversations = useCallback(async () => {
     if (!user) return;
+    if (!user.emailVerified) {
+      setCtxError('يرجى تأكيد بريدك الإلكتروني أولاً لاستخدام مساعد Memo AI.');
+      setCtxLoading(false);
+      setConvsLoading(false);
+      return;
+    }
     setCtxLoading(true);
     setCtxError('');
     setConvsLoading(true);
     try {
       const [contextRes, convList] = await Promise.all([
         fetchMemoAiContext(user),
-        listUserConversations(user.uid).catch(() => []),
+        listUserConversations(user.uid).catch((err) => {
+          console.error('[Memo AI Page] Failed to load conversations:', err?.message || String(err));
+          return [] as MemoAiConversation[];
+        }),
       ]);
       setCtx(contextRes);
       setConversations(convList);
     } catch (err: any) {
+      console.error('[Memo AI Page] Failed to load context:', err?.message || String(err));
       setCtxError(err?.message || 'تعذر تحميل إعدادات Memo AI.');
     } finally {
       setCtxLoading(false);

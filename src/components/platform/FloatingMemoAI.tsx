@@ -59,7 +59,8 @@ function renderInlineTokens(line: string): React.ReactNode[] {
 }
 
 function MiniFormattedText({ text }: { text: string }) {
-  const lines = text.split('\n');
+  const safeText = typeof text === 'string' ? text : '';
+  const lines = safeText.split('\n');
   return (
     <div className="space-y-1.5 text-[13px] leading-[1.7] text-[#26324B] break-words">
       {lines.map((raw, i) => {
@@ -98,12 +99,56 @@ function MiniFormattedText({ text }: { text: string }) {
   );
 }
 
+// Local error boundary so an unexpected error inside Memo AI never crashes the main platform
+class MemoAiWidgetErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: Error) {
+    console.error('[Memo AI Widget] Caught unexpected render error:', error?.message || String(error));
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div
+          dir="rtl"
+          className="fixed bottom-4 left-4 sm:bottom-6 sm:left-6 z-40 w-[calc(100vw-2rem)] sm:w-[340px] bg-white rounded-2xl border border-[#E5484D]/35 shadow-[0_14px_38px_rgba(32,37,74,0.18)] p-4 text-center space-y-2.5"
+        >
+          <AlertTriangle className="w-6 h-6 text-[#E5484D] mx-auto" />
+          <p className="text-xs font-bold text-[#20254A]">تعذر عرض نافذة Memo AI مؤقتاً</p>
+          <p className="text-[11px] text-[#55607A]">المنصة تعمل بشكل طبيعي. يمكنك إعادة المحاولة الآن.</p>
+          <button
+            type="button"
+            onClick={() => this.setState({ hasError: false })}
+            className="px-4 py-1.5 text-xs ds-btn-primary cursor-pointer"
+          >
+            إعادة المحاولة
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export function FloatingMemoAI() {
   const { user, authReady, currentPath, navigate, showToast } = usePlatform();
   const basePath = currentPath.split('?')[0].replace(/\/+$/, '') || '/';
 
   // Panel state (kept mounted at App root so state persists seamlessly across route changes)
   const [panelState, setPanelState] = useState<'closed' | 'open' | 'minimized'>('closed');
+  const panelStateRef = useRef<'closed' | 'open' | 'minimized'>('closed');
+  panelStateRef.current = panelState;
   const [showWelcomeTip, setShowWelcomeTip] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
 
@@ -112,11 +157,15 @@ export function FloatingMemoAI() {
   const [ctxLoading, setCtxLoading] = useState(false);
   const [ctxError, setCtxError] = useState('');
   const loadedForUidRef = useRef<string | null>(null);
+  const inFlightLoadRef = useRef(false);
+  const activeUidRef = useRef<string | null>(null);
 
   const [conversations, setConversations] = useState<MemoAiConversation[]>([]);
+  const [convsError, setConvsError] = useState('');
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
   const [messages, setMessages] = useState<MemoAiMessage[]>([]);
   const [msgsLoading, setMsgsLoading] = useState(false);
+  const [msgsError, setMsgsError] = useState('');
 
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(false);
@@ -127,17 +176,24 @@ export function FloatingMemoAI() {
   const abortRef = useRef<AbortController | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
 
+  // Track current authenticated UID for stale-request cancellation
+  activeUidRef.current = user?.uid ?? null;
+
   // Clear state strictly whenever user logs out or switches account (data isolation)
   useEffect(() => {
     if (!authReady) return;
     if (!user) {
       abortRef.current?.abort();
       loadedForUidRef.current = null;
+      inFlightLoadRef.current = false;
       setCtx(null);
+      setCtxLoading(false);
       setCtxError('');
       setConversations([]);
+      setConvsError('');
       setActiveConvId(null);
       setMessages([]);
+      setMsgsError('');
       setInput('');
       setStreaming(false);
       setStreamingText('');
@@ -149,10 +205,15 @@ export function FloatingMemoAI() {
     if (loadedForUidRef.current && loadedForUidRef.current !== user.uid) {
       abortRef.current?.abort();
       loadedForUidRef.current = null;
+      inFlightLoadRef.current = false;
       setCtx(null);
+      setCtxLoading(false);
+      setCtxError('');
       setConversations([]);
+      setConvsError('');
       setActiveConvId(null);
       setMessages([]);
+      setMsgsError('');
       setInput('');
       setStreaming(false);
       setStreamingText('');
@@ -173,10 +234,9 @@ export function FloatingMemoAI() {
       return;
     }
     const timer = window.setTimeout(() => {
-      setPanelState((cur) => {
-        if (cur === 'closed') setShowWelcomeTip(true);
-        return cur;
-      });
+      if (panelStateRef.current === 'closed') {
+        setShowWelcomeTip(true);
+      }
     }, 1400);
     return () => window.clearTimeout(timer);
   }, [authReady, user, basePath]);
@@ -193,34 +253,62 @@ export function FloatingMemoAI() {
   // Fetch Memo AI context & conversation list strictly ONCE per user session on first open
   const ensureLoadedOnce = useCallback(
     async (force = false) => {
-      if (!user) return;
+      if (!authReady || !user) return;
       if (!force && loadedForUidRef.current === user.uid) return;
-      if (ctxLoading) return;
+      if (inFlightLoadRef.current) return;
 
+      if (!user.emailVerified) {
+        setCtxLoading(false);
+        setCtxError('يرجى تأكيد بريدك الإلكتروني أولاً لاستخدام مساعد Memo AI.');
+        return;
+      }
+
+      const requestUid = user.uid;
+      inFlightLoadRef.current = true;
       setCtxLoading(true);
       setCtxError('');
+      setConvsError('');
       try {
         const [contextRes, convList] = await Promise.all([
           fetchMemoAiContext(user),
-          listUserConversations(user.uid).catch(() => []),
+          listUserConversations(requestUid).catch((err) => {
+            console.error('[Memo AI Widget] Failed to load conversations list:', err?.message || String(err));
+            if (activeUidRef.current === requestUid) {
+              setConvsError('تعذر تحميل سجل المحادثات السابقة حالياً.');
+            }
+            return [] as MemoAiConversation[];
+          }),
         ]);
-        loadedForUidRef.current = user.uid;
+        if (activeUidRef.current !== requestUid) return;
+        loadedForUidRef.current = requestUid;
         setCtx(contextRes);
         setConversations(convList);
       } catch (err: any) {
-        setCtxError(err?.message || 'تعذر الاتصال بمساعد Memo AI حالياً.');
+        console.error('[Memo AI Widget] Failed to load context:', err?.message || String(err));
+        if (activeUidRef.current !== requestUid) return;
+        setCtxError(err?.message || 'تعذر الاتصال بمساعد Memo AI حالياً. يرجى المحاولة مرة أخرى.');
       } finally {
-        setCtxLoading(false);
+        inFlightLoadRef.current = false;
+        if (activeUidRef.current === requestUid) {
+          setCtxLoading(false);
+        }
       }
     },
-    [user, ctxLoading]
+    [authReady, user]
   );
 
   useEffect(() => {
-    if (panelState === 'open' && user && loadedForUidRef.current !== user.uid && !ctxLoading && !ctxError) {
+    if (
+      panelState === 'open' &&
+      authReady &&
+      user &&
+      loadedForUidRef.current !== user.uid &&
+      !inFlightLoadRef.current &&
+      !ctxError
+    ) {
       ensureLoadedOnce(false);
     }
-  }, [panelState, user, ctxLoading, ctxError, ensureLoadedOnce]);
+  }, [panelState, authReady, user, ctxError, ensureLoadedOnce]);
 
   useEffect(() => {
     if (panelState === 'open') {
@@ -247,6 +335,7 @@ export function FloatingMemoAI() {
     if (streaming) abortRef.current?.abort();
     setActiveConvId(null);
     setMessages([]);
+    setMsgsError('');
     setStreamingText('');
     setChatError('');
     setHistoryOpen(false);
@@ -254,17 +343,24 @@ export function FloatingMemoAI() {
 
   const handleSelectConversation = async (convId: string) => {
     if (!user || streaming) return;
+    const requestUid = user.uid;
     setActiveConvId(convId);
     setHistoryOpen(false);
     setChatError('');
+    setMsgsError('');
     setMsgsLoading(true);
     try {
-      const loaded = await listConversationMessages(convId, user.uid);
+      const loaded = await listConversationMessages(convId, requestUid);
+      if (activeUidRef.current !== requestUid) return;
       setMessages(loaded);
-    } catch {
-      showToast('تعذر تحميل رسائل المحادثة', 'error');
+    } catch (err: any) {
+      console.error('[Memo AI Widget] Failed to load conversation messages:', err?.message || String(err));
+      if (activeUidRef.current !== requestUid) return;
+      setMsgsError('تعذر تحميل رسائل هذه المحادثة. تحقق من الاتصال ثم أعد المحاولة.');
     } finally {
-      setMsgsLoading(false);
+      if (activeUidRef.current === requestUid) {
+        setMsgsLoading(false);
+      }
     }
   };
 
@@ -283,6 +379,10 @@ export function FloatingMemoAI() {
     const text = (overrideText ?? input).trim();
     if (!text) return;
 
+    if (!ctx.user?.role || !ctx.plan || !ctx.usage) {
+      setChatError('بيانات جلسة Memo AI غير مكتملة. اضغط إعادة المحاولة أو حدّث النافذة.');
+      return;
+    }
     if (!ctx.enabled || !ctx.enabledForRole) {
       setChatError('خدمة Memo AI غير مفعّلة حالياً لحسابك.');
       return;
@@ -411,8 +511,14 @@ export function FloatingMemoAI() {
   }
 
   const hasActiveContext = messages.length > 0 || streaming;
+  const safeRoleLabel = ctx?.user?.role ? ROLE_LABELS_AR[ctx.user.role] || 'مساعدك الذكي في MemoStore' : 'مساعدك الذكي في MemoStore';
+  const safeUserName = ctx?.user?.name || user?.displayName || 'شريكنا';
+  const safeShortcuts = Array.isArray(ctx?.shortcuts) ? ctx.shortcuts.slice(0, 3) : [];
+  const safePlanName = ctx?.plan?.nameAr || 'المجانية';
+  const safeDailyRemaining = typeof ctx?.usage?.dailyRemaining === 'number' ? ctx.usage.dailyRemaining : 0;
 
   return (
+    <MemoAiWidgetErrorBoundary>
     <div dir="rtl" className="fixed bottom-4 left-4 sm:bottom-6 sm:left-6 z-40 flex flex-col items-end gap-3 pointer-events-none">
       {/* Mini Floating Chat Window */}
       {panelState === 'open' && (
@@ -430,9 +536,7 @@ export function FloatingMemoAI() {
                   <span dir="ltr">Memo AI</span>
                   {ctx && <span className="w-1.5 h-1.5 rounded-full bg-[#27C6DA]" />}
                 </p>
-                <p className="text-[11px] text-[#C8D0EC] truncate">
-                  {ctx ? ROLE_LABELS_AR[ctx.user.role] : 'مساعدك الذكي في MemoStore'}
-                </p>
+                <p className="text-[11px] text-[#C8D0EC] truncate">{safeRoleLabel}</p>
               </div>
             </div>
 
@@ -503,7 +607,19 @@ export function FloatingMemoAI() {
                   العودة للدردشة
                 </button>
               </div>
-              {conversations.length === 0 ? (
+              {convsError ? (
+                <div className="p-4 rounded-2xl bg-white border border-[#E5484D]/30 text-center space-y-2">
+                  <AlertTriangle className="w-5 h-5 text-[#E5484D] mx-auto" />
+                  <p className="text-xs font-semibold text-[#26324B]">{convsError}</p>
+                  <button
+                    type="button"
+                    onClick={() => ensureLoadedOnce(true)}
+                    className="px-3.5 py-1.5 text-[11px] ds-btn-primary cursor-pointer"
+                  >
+                    إعادة المحاولة
+                  </button>
+                </div>
+              ) : conversations.length === 0 ? (
                 <p className="text-xs text-[#7B849A] text-center py-8">لا توجد محادثات محفوظة بعد.</p>
               ) : (
                 conversations.map((c) => {
@@ -563,20 +679,43 @@ export function FloatingMemoAI() {
                 </div>
               ) : msgsLoading ? (
                 <p className="text-xs text-[#7B849A] text-center py-8">جارٍ تحميل الرسائل...</p>
+              ) : msgsError ? (
+                <div className="p-4 rounded-2xl bg-white border border-[#E5484D]/30 text-center space-y-2.5">
+                  <AlertTriangle className="w-5 h-5 text-[#E5484D] mx-auto" />
+                  <p className="text-xs font-semibold text-[#26324B]">{msgsError}</p>
+                  <div className="flex items-center justify-center gap-2">
+                    {activeConvId && (
+                      <button
+                        type="button"
+                        onClick={() => handleSelectConversation(activeConvId)}
+                        className="px-3.5 py-1.5 text-xs ds-btn-primary cursor-pointer"
+                      >
+                        إعادة المحاولة
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleNewChat}
+                      className="px-3.5 py-1.5 text-xs font-bold text-[#55607A] bg-[#F7F8FF] border border-[#DCE1F2] rounded-xl cursor-pointer"
+                    >
+                      محادثة جديدة
+                    </button>
+                  </div>
+                </div>
               ) : messages.length === 0 && !streaming ? (
                 <div className="space-y-4 py-2">
                   <div className="bg-white rounded-2xl p-4 border border-[#E7EAF3] shadow-xs space-y-1.5">
                     <p className="text-sm font-extrabold text-[#20254A]">
-                      أهلاً يا {ctx?.user.name || 'شريكنا'} 👋
+                      أهلاً يا {safeUserName} 👋
                     </p>
                     <p className="text-xs text-[#55607A] leading-relaxed">
                       أنا Memo AI — متصل ببيانات حسابك الفعلية. اسألني عن مبيعاتك، منتجاتك، أو خطة تسويق جاهزة!
                     </p>
                   </div>
 
-                  {ctx && (
+                  {safeShortcuts.length > 0 && (
                     <div className="space-y-2">
-                      {ctx.shortcuts.slice(0, 3).map((s) => (
+                      {safeShortcuts.map((s) => (
                         <button
                           key={s.title}
                           type="button"
@@ -691,8 +830,8 @@ export function FloatingMemoAI() {
                 )}
               </div>
               <div className="flex items-center justify-between text-[10px] text-[#7B849A] px-1">
-                <span className="truncate">باقة: {ctx.plan.nameAr}</span>
-                <span className="tabular-nums font-semibold shrink-0">{ctx.usage.dailyRemaining} رسالة متبقية اليوم</span>
+                <span className="truncate">باقة: {safePlanName}</span>
+                <span className="tabular-nums font-semibold shrink-0">{safeDailyRemaining} رسالة متبقية اليوم</span>
               </div>
             </div>
           )}
@@ -761,5 +900,6 @@ export function FloatingMemoAI() {
         </button>
       </div>
     </div>
+    </MemoAiWidgetErrorBoundary>
   );
 }
