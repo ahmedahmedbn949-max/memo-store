@@ -1087,12 +1087,23 @@ memoAiRouter.post('/chat', async (req: Request, res: Response) => {
   }
 });
 
-// POST /api/memo-ai/admin/test-connection (Admin-only live Gemini ping; zero quota deduction)
+// POST /api/memo-ai/admin/test-connection (Admin-only real Gemini Interactions API check; zero quota deduction)
+// Note: Memo AI uses @google/genai Interactions API over HTTPS REST/SSE, NOT WebSocket Gemini Live API.
 memoAiRouter.post('/admin/test-connection', async (req: Request, res: Response) => {
+  const endpoint = '/api/memo-ai/admin/test-connection';
   const authUser = await authenticateRequest(req, res);
   if (!authUser) return;
   if (authUser.email.toLowerCase() !== ROOT_ADMIN_EMAIL.toLowerCase()) {
-    res.status(403).json({ error: 'admin_only', message: 'هذا الفحص مخصص لإدارة المنصة فقط.' });
+    res.status(403).json({
+      ok: false,
+      error: 'admin_only',
+      errorCode: 'admin_only',
+      errorCategory: 'auth',
+      endpoint,
+      method: 'POST',
+      protocol: 'interactions_rest',
+      message: 'هذا الفحص مخصص لإدارة المنصة فقط.',
+    });
     return;
   }
 
@@ -1101,6 +1112,10 @@ memoAiRouter.post('/admin/test-connection', async (req: Request, res: Response) 
     res.status(503).json({
       ok: false,
       errorCode: 'api_key_missing',
+      errorCategory: 'auth',
+      endpoint,
+      method: 'POST',
+      protocol: 'interactions_rest',
       message: 'مفتاح GEMINI_API_KEY غير مضبوط في Settings > Secrets.',
     });
     return;
@@ -1115,44 +1130,97 @@ memoAiRouter.post('/admin/test-connection', async (req: Request, res: Response) 
       apiKey,
       httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
     });
-    const interaction = await ai.interactions.create({
-      model,
-      input: 'رد بكلمة واحدة فقط: متصل',
-      store: false,
-      generation_config: { thinking_level: getThinkingLevelForModel(model) },
-    });
+    const interaction = (await createStreamWithRetry(
+      ai,
+      {
+        model,
+        input: 'رد بكلمة واحدة فقط: متصل',
+        store: false,
+        generation_config: { thinking_level: getThinkingLevelForModel(model) },
+      },
+      1
+    )) as unknown as { output_text?: string };
     const latencyMs = Date.now() - startedAt;
-    const sample = (interaction.output_text || '').trim().slice(0, 80);
+    const sample = (interaction?.output_text || '').trim().slice(0, 80);
     if (!sample) {
       res.status(502).json({
         ok: false,
         model,
         latencyMs,
         errorCode: 'empty_response',
-        message: 'اتصل الخادم بـ Gemini ولكن لم يرجع نصاً.',
+        errorCategory: 'connection',
+        endpoint,
+        method: 'POST',
+        protocol: 'interactions_rest',
+        message: 'اتصل الخادم بخدمة Gemini Interactions API ولكن لم يرجع نصاً.',
       });
       return;
     }
+    console.info('[Memo AI] /admin/test-connection ok', { model, latencyMs });
     res.json({
       ok: true,
       model,
       latencyMs,
       sample,
-      message: `اتصال Gemini ناجح على نموذج ${model} خلال ${(latencyMs / 1000).toFixed(1)} ثانية.`,
+      endpoint,
+      method: 'POST',
+      protocol: 'interactions_rest',
+      message: `اتصال Gemini API (Interactions REST) ناجح على نموذج ${model} خلال ${(latencyMs / 1000).toFixed(1)} ثانية.`,
     });
   } catch (err: any) {
     const status = Number(err?.status || err?.statusCode || err?.code || 500);
+    const isMethodError = status === 405;
+    const isAuthError = status === 401 || status === 403 || status === 400;
+    const isRateLimit = status === 429;
+    const isModelError = status === 404;
+    const errorCategory = isMethodError
+      ? 'method_not_allowed'
+      : isAuthError
+      ? 'auth'
+      : isRateLimit || isModelError
+      ? 'provider'
+      : 'connection';
+    const message = isMethodError
+      ? 'رفض مزود Gemini طريقة الطلب (HTTP 405 – Method Not Allowed).'
+      : isAuthError
+      ? 'تعذر التحقق من GEMINI_API_KEY في Settings > Secrets (خطأ مصادقة).'
+      : isRateLimit
+      ? 'تم الوصول مؤقتاً لحد الاستخدام لدى Gemini (HTTP 429).'
+      : isModelError
+      ? `النموذج ${model} غير متاح حالياً لدى Gemini API (HTTP 404).`
+      : 'فشل الاتصال بخدمة Gemini API حالياً.';
+
+    console.error('[Memo AI] /admin/test-connection error:', {
+      status,
+      errorCategory,
+      model,
+    });
     res.status(status >= 400 && status < 600 ? status : 500).json({
       ok: false,
       model,
       latencyMs: Date.now() - startedAt,
-      errorCode: `http_${status}`,
-      message:
-        status === 403 || status === 400
-          ? 'تعذر التحقق من GEMINI_API_KEY في Settings > Secrets.'
-          : status === 429
-          ? 'تم الوصول مؤقتاً لحد الاستخدام لدى Gemini.'
-          : 'فشل اختبار الاتصال بمزود Gemini حالياً.',
+      errorCode: isMethodError ? 'method_not_allowed' : `http_${status}`,
+      errorCategory,
+      endpoint,
+      method: 'POST',
+      protocol: 'interactions_rest',
+      message,
     });
   }
+});
+
+// Reject non-POST requests explicitly with HTTP 405 and Allow: POST
+memoAiRouter.all('/admin/test-connection', (req: Request, res: Response) => {
+  res.setHeader('Allow', 'POST');
+  res.status(405).json({
+    ok: false,
+    error: 'method_not_allowed',
+    errorCode: 'method_not_allowed',
+    errorCategory: 'method_not_allowed',
+    endpoint: '/api/memo-ai/admin/test-connection',
+    method: req.method,
+    allowedMethods: ['POST'],
+    protocol: 'interactions_rest',
+    message: `الطريقة ${req.method} غير مسموحة لهذا المسار (HTTP 405). استخدم POST مع رمز مصادقة الإدارة.`,
+  });
 });

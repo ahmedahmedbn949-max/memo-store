@@ -531,11 +531,13 @@ function AdminMemoAiSectionInner() {
           </div>
         </div>
 
-        {/* Live Gemini Diagnostic (no API key input UI, zero quota deduction) */}
+        {/* Gemini API Diagnostic (Interactions REST over HTTPS — NOT WebSocket Live API; zero quota deduction) */}
         <div className="pt-4 border-t border-[#E7EAF3] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="text-xs text-[#55607A]">
-            <p className="font-bold text-[#20254A]">اختبار اتصال Gemini الحي (بدون خصم من الحصص)</p>
-            <p className="mt-0.5">يتحقق فعلياً من استجابة النموذج المختار ({config.model}) من الخادم.</p>
+            <p className="font-bold text-[#20254A]">اختبار اتصال Gemini API (Interactions REST — بدون خصم من الحصص)</p>
+            <p className="mt-0.5">
+              يرسل طلباً فعلياً عبر <span dir="ltr" className="font-mono font-semibold">POST /api/memo-ai/admin/test-connection</span> إلى خادم Express للتحقق من النموذج ({config.model}). المنصة تستخدم <span dir="ltr" className="font-mono">Interactions API (HTTPS)</span> وليس <span dir="ltr" className="font-mono">WebSocket Live API</span>.
+            </p>
           </div>
           <button
             type="button"
@@ -557,9 +559,36 @@ function AdminMemoAiSectionInner() {
             }`}
           >
             {diagResult.ok ? <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" /> : <XCircle className="w-4 h-4 shrink-0 mt-0.5" />}
-            <div className="space-y-0.5">
-              <p className="font-bold">{diagResult.message}</p>
-              {diagResult.sample && <p className="opacity-90">عينة الرد: "{diagResult.sample}"</p>}
+            <div className="space-y-1 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-bold">
+                  {diagResult.ok
+                    ? 'نجاح الاتصال'
+                    : diagResult.errorCategory === 'method_not_allowed'
+                    ? 'خطأ HTTP Method (405)'
+                    : diagResult.errorCategory === 'auth'
+                    ? 'خطأ مصادقة وصلاحيات'
+                    : diagResult.errorCategory === 'connection'
+                    ? 'خطأ اتصال بالخادم'
+                    : diagResult.errorCategory === 'provider'
+                    ? 'خطأ مزود Gemini'
+                    : 'فشل اختبار الاتصال'}
+                </span>
+                {typeof diagResult.httpStatus === 'number' && (
+                  <span dir="ltr" className="font-mono text-[11px] opacity-80">HTTP {diagResult.httpStatus}</span>
+                )}
+                {typeof diagResult.latencyMs === 'number' && (
+                  <span dir="ltr" className="font-mono text-[11px] opacity-80">{diagResult.latencyMs}ms</span>
+                )}
+              </div>
+              <p className="leading-relaxed">{diagResult.message}</p>
+              <p dir="ltr" className="font-mono text-[11px] opacity-75 break-all">
+                {diagResult.method || 'POST'} {diagResult.endpoint || '/api/memo-ai/admin/test-connection'} · Interactions REST
+              </p>
+              {diagResult.ok && diagResult.sample && <p className="opacity-90">عينة الرد: "{diagResult.sample}"</p>}
+              {!diagResult.ok && (
+                <p className="opacity-85">لم يتم حفظ أو اعتماد أي إعدادات نتيجة هذا الفحص الفاشل.</p>
+              )}
             </div>
           </div>
         )}

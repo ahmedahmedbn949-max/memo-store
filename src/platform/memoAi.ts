@@ -215,9 +215,12 @@ function getMissingContextFields(value: unknown): string[] {
 function getArabicHttpErrorMessage(status: number, serverMessage?: string): string {
   if (serverMessage && serverMessage.trim()) return serverMessage.trim();
   if (status === 400) return 'بيانات الطلب غير صالحة (HTTP 400). يرجى المحاولة مرة أخرى.';
-  if (status === 401) return 'انتهت جلسة الدخول (HTTP 401). يرجى إعادة تسجيل الدخول والمحاولة مرة أخرى.';
+  if (status === 401) return 'انتهت جلسة الدخول أو الرمز غير صالح (HTTP 401). يرجى إعادة تسجيل الدخول والمحاولة مرة أخرى.';
   if (status === 403) return 'لا تملك صلاحية تنفيذ هذه العملية أو لم يتم تأكيد البريد الإلكتروني (HTTP 403).';
-  if (status === 404) return 'مسار خادم Memo AI غير موجود (HTTP 404). تأكد من تشغيل الخادم الخلفي.';
+  if (status === 404) return 'مسار خادم Memo AI غير موجود (HTTP 404). تأكد من تشغيل الخادم الخلفي (server.ts).';
+  if (status === 405) {
+    return 'الخادم رفض طريقة الطلب POST (HTTP 405 – Method Not Allowed). غالباً يتم تقديم الموقع كملفات ثابتة (مثل استضافة SPA / vercel.json) دون تشغيل خادم Express الخلفي (server.ts) على مسارات /api/*.';
+  }
   if (status === 429) return 'تم تجاوز حد الطلبات مؤقتاً (HTTP 429). انتظر قليلاً ثم أعد المحاولة.';
   if (status === 502 || status === 503 || status === 504) {
     return 'خادم Memo AI أو مزود الذكاء الاصطناعي غير متاح مؤقتاً. حاول مرة أخرى بعد لحظات.';
@@ -1106,14 +1109,62 @@ async function fetchValidatedJson(
   return { ok: true, status: res.status, data: inspected.data };
 }
 
-// --- Admin Live Gemini Diagnostic & Egypt Paymob Payment Helpers ---
+// --- Admin Gemini API Diagnostic & Egypt Paymob Payment Helpers ---
+export type GeminiDiagnosticCategory = 'auth' | 'method_not_allowed' | 'connection' | 'provider' | 'unknown';
+
 export interface GeminiDiagnosticResult {
   ok: boolean;
   model?: string;
   latencyMs?: number;
   sample?: string;
   errorCode?: string;
+  errorCategory?: GeminiDiagnosticCategory;
+  httpStatus?: number;
+  endpoint?: string;
+  method?: string;
+  protocol?: 'interactions_rest';
   message: string;
+}
+
+function classifyGeminiDiagnosticError(status: number, errorCode?: string, serverCategory?: unknown): GeminiDiagnosticCategory {
+  if (
+    serverCategory === 'auth' ||
+    serverCategory === 'method_not_allowed' ||
+    serverCategory === 'connection' ||
+    serverCategory === 'provider'
+  ) {
+    return serverCategory;
+  }
+  if (status === 405 || errorCode === 'method_not_allowed') return 'method_not_allowed';
+  if (
+    status === 401 ||
+    status === 403 ||
+    errorCode === 'api_key_missing' ||
+    errorCode === 'provider_auth_error' ||
+    errorCode === 'admin_only' ||
+    errorCode === 'auth_required' ||
+    errorCode === 'invalid_token' ||
+    errorCode === 'email_unverified'
+  ) {
+    return 'auth';
+  }
+  if (
+    errorCode === 'html_response' ||
+    errorCode === 'empty_response' ||
+    errorCode === 'invalid_json' ||
+    errorCode === 'network_error' ||
+    errorCode === 'timeout' ||
+    status === 404 ||
+    status === 502 ||
+    status === 503 ||
+    status === 504
+  ) {
+    return 'connection';
+  }
+  if (status === 429 || errorCode === 'model_not_found' || errorCode === 'provider_rate_limit' || errorCode === 'http_429') {
+    return 'provider';
+  }
+  return 'unknown';
 }
 
 export async function adminTestGeminiConnection(
@@ -1121,30 +1172,66 @@ export async function adminTestGeminiConnection(
   model: MemoAiModel
 ): Promise<GeminiDiagnosticResult> {
   const safeModel = normalizeModel(model);
-  const result = await fetchValidatedJson(user, '/api/memo-ai/admin/test-connection', {
-    method: 'POST',
-    body: { model: safeModel },
-    timeoutMs: 30000,
-    label: '/admin/test-connection',
-  });
+  const endpoint = '/api/memo-ai/admin/test-connection';
+  const method = 'POST';
 
-  if (!result.ok || !result.data) {
+  let result: Awaited<ReturnType<typeof fetchValidatedJson>>;
+  try {
+    result = await fetchValidatedJson(user, endpoint, {
+      method,
+      body: { model: safeModel },
+      timeoutMs: 60000,
+      label: '/admin/test-connection',
+    });
+  } catch (err: any) {
+    const isTimeout = err?.name === 'TimeoutError';
     return {
       ok: false,
       model: safeModel,
-      errorCode: result.errorCode,
+      errorCode: isTimeout ? 'timeout' : 'network_error',
+      errorCategory: 'connection',
+      endpoint,
+      method,
+      protocol: 'interactions_rest',
+      message: err instanceof Error ? err.message : 'تعذر الاتصال بخادم Memo AI لإجراء الاختبار.',
+    };
+  }
+
+  if (!result.ok || !result.data) {
+    const errorCode = result.errorCode || `http_${result.status}`;
+    const serverCategory = result.data?.errorCategory;
+    return {
+      ok: false,
+      model: safeModel,
+      errorCode,
+      errorCategory: classifyGeminiDiagnosticError(result.status, errorCode, serverCategory),
+      httpStatus: result.status,
+      endpoint,
+      method,
+      protocol: 'interactions_rest',
       message: result.errorMessage || 'تعذر اختبار اتصال Gemini.',
     };
   }
 
   const data = result.data;
+  const ok = Boolean(result.status === 200 && data.ok === true && typeof data.sample === 'string' && data.sample.trim());
   return {
-    ok: Boolean(data.ok),
+    ok,
     model: typeof data.model === 'string' ? data.model : safeModel,
     latencyMs: typeof data.latencyMs === 'number' && Number.isFinite(data.latencyMs) ? data.latencyMs : undefined,
     sample: typeof data.sample === 'string' ? data.sample : undefined,
-    errorCode: typeof data.errorCode === 'string' ? data.errorCode : undefined,
-    message: typeof data.message === 'string' && data.message.trim() ? data.message : 'تعذر اختبار اتصال Gemini.',
+    errorCode: ok ? undefined : typeof data.errorCode === 'string' ? data.errorCode : 'invalid_test_response',
+    errorCategory: ok ? undefined : classifyGeminiDiagnosticError(result.status, data.errorCode, data.errorCategory),
+    httpStatus: result.status,
+    endpoint: typeof data.endpoint === 'string' ? data.endpoint : endpoint,
+    method: typeof data.method === 'string' ? data.method : method,
+    protocol: 'interactions_rest',
+    message:
+      typeof data.message === 'string' && data.message.trim()
+        ? data.message
+        : ok
+        ? 'تم الاتصال بخدمة Gemini API بنجاح.'
+        : 'لم يرجع الخادم تأكيد اتصال صالح من Gemini API.',
   };
 }
 
