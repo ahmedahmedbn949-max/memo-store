@@ -17,10 +17,54 @@ async function startServer() {
   app.use('/api/memo-ai', express.json({ limit: '4mb' }));
   app.use(express.json({ limit: '1mb' }));
 
-  // Basic security headers for API responses
-  app.use('/api', (_req, res, next) => {
+  // Basic security headers & safe CORS preflight handling for API responses
+  const envAllowedOrigins = new Set(
+    (process.env.ALLOWED_ORIGINS || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+  );
+  const defaultAllowedOrigins = new Set([
+    'https://ais-dev-7euxuhtl3j3hfbbvflwmtk-7044732673.europe-west2.run.app',
+    'https://ais-pre-7euxuhtl3j3hfbbvflwmtk-7044732673.europe-west2.run.app',
+  ]);
+  const isAllowedOrigin = (origin: string, hostHeader?: string): boolean => {
+    try {
+      const parsed = new URL(origin);
+      if (hostHeader && parsed.host === hostHeader) return true;
+      if (defaultAllowedOrigins.has(parsed.origin)) return true;
+      if (envAllowedOrigins.has(parsed.origin)) return true;
+      if (
+        (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') &&
+        (parsed.protocol === 'http:' || parsed.protocol === 'https:')
+      ) {
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  };
+
+  app.use('/api', (req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'no-store');
+
+    const origin = req.headers.origin;
+    if (typeof origin === 'string' && isAllowedOrigin(origin, req.headers.host)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, Accept');
+      res.setHeader('Access-Control-Max-Age', '86400');
+    }
+
+    if (req.method === 'OPTIONS') {
+      res.setHeader('Allow', 'GET, POST, OPTIONS');
+      res.status(204).end();
+      return;
+    }
+
     next();
   });
 

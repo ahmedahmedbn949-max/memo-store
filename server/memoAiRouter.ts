@@ -1190,10 +1190,18 @@ memoAiRouter.post('/admin/test-connection', async (req: Request, res: Response) 
       ? `النموذج ${model} غير متاح حالياً لدى Gemini API (HTTP 404).`
       : 'فشل الاتصال بخدمة Gemini API حالياً.';
 
+    const rawUpstreamMsg = String(err?.message || err?.cause?.message || '').replace(/\s+/g, ' ');
+    const sanitizedUpstreamMsg = rawUpstreamMsg
+      .replaceAll(apiKey, '[REDACTED]')
+      .replace(/AIza[0-9A-Za-z_-]{20,}/g, '[REDACTED]')
+      .slice(0, 260);
+
     console.error('[Memo AI] /admin/test-connection error:', {
       status,
       errorCategory,
       model,
+      upstreamEndpoint: 'https://generativelanguage.googleapis.com/v1beta/interactions',
+      upstreamMessage: sanitizedUpstreamMsg || 'unknown',
     });
     res.status(status >= 400 && status < 600 ? status : 500).json({
       ok: false,
@@ -1209,9 +1217,14 @@ memoAiRouter.post('/admin/test-connection', async (req: Request, res: Response) 
   }
 });
 
-// Reject non-POST requests explicitly with HTTP 405 and Allow: POST
+// Explicitly allow OPTIONS preflight (204) and reject other non-POST methods with HTTP 405 JSON
 memoAiRouter.all('/admin/test-connection', (req: Request, res: Response) => {
-  res.setHeader('Allow', 'POST');
+  if (req.method === 'OPTIONS') {
+    res.setHeader('Allow', 'POST, OPTIONS');
+    res.status(204).end();
+    return;
+  }
+  res.setHeader('Allow', 'POST, OPTIONS');
   res.status(405).json({
     ok: false,
     error: 'method_not_allowed',
@@ -1219,8 +1232,8 @@ memoAiRouter.all('/admin/test-connection', (req: Request, res: Response) => {
     errorCategory: 'method_not_allowed',
     endpoint: '/api/memo-ai/admin/test-connection',
     method: req.method,
-    allowedMethods: ['POST'],
+    allowedMethods: ['POST', 'OPTIONS'],
     protocol: 'interactions_rest',
-    message: `الطريقة ${req.method} غير مسموحة لهذا المسار (HTTP 405). استخدم POST مع رمز مصادقة الإدارة.`,
+    message: `طريقة الاتصال ${req.method} غير مسموح بها لهذا المسار (HTTP 405). استخدم POST مع رمز مصادقة الإدارة.`,
   });
 });
