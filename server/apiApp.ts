@@ -20,6 +20,8 @@ export function createApiApp() {
   const defaultAllowedOrigins = new Set([
     'https://ais-dev-7euxuhtl3j3hfbbvflwmtk-7044732673.europe-west2.run.app',
     'https://ais-pre-7euxuhtl3j3hfbbvflwmtk-7044732673.europe-west2.run.app',
+    'https://www.memostore26.com',
+    'https://memostore26.com',
   ]);
 
   const isAllowedOrigin = (origin: string, hostHeader?: string): boolean => {
@@ -75,7 +77,10 @@ export function createApiApp() {
   });
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true });
+    res.json({
+      ok: true,
+      geminiConfigured: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY'),
+    });
   });
 
   app.use('/api/memo-ai/payments', paymobRouter);
@@ -86,6 +91,21 @@ export function createApiApp() {
     res.status(404).json({
       error: 'api_not_found',
       message: `المسار ${req.path} غير موجود على الخادم.`,
+    });
+  });
+
+  // Ensure any unexpected runtime error under /api returns structured JSON (never HTML)
+  app.use('/api', (err: any, req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    console.error('[API] unhandled error:', {
+      method: req.method,
+      path: req.path,
+      name: err?.name || 'Error',
+      message: String(err?.message || err).slice(0, 200),
+    });
+    if (res.headersSent) return;
+    res.status(500).json({
+      error: 'internal_server_error',
+      message: 'حدث خطأ داخلي في خادم Memo AI (HTTP 500). يرجى المحاولة مرة أخرى.',
     });
   });
 

@@ -38,7 +38,7 @@
     }
   ],
   "functions": {
-    "api/index.ts": {
+    "api/index.mjs": {
       "maxDuration": 60,
       "includeFiles": "firebase-applet-config.json"
     }

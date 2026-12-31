@@ -1,25 +1,13 @@
 import { Router, type Request, type Response } from 'express';
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { initializeApp, getApps } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+import { FIREBASE_PROJECT_ID, FIRESTORE_REST_BASE } from './firebaseConfig.ts';
 
 const ROOT_ADMIN_EMAIL = 'ahmedahmedbn949@gmail.com';
-const localConfigPath = path.resolve(__dirname, '..', 'firebase-applet-config.json');
-const cwdConfigPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
-const configPath = fs.existsSync(localConfigPath) ? localConfigPath : cwdConfigPath;
-const firebaseConfig = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-const PROJECT_ID = firebaseConfig.projectId;
-const DATABASE_ID = firebaseConfig.firestoreDatabaseId || '(default)';
-const FIRESTORE_REST_BASE = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/${DATABASE_ID}/documents`;
 
 if (!getApps().length) {
-  initializeApp({ projectId: PROJECT_ID });
+  initializeApp({ projectId: FIREBASE_PROJECT_ID });
 }
 
 type PaidPlanId = 'pro' | 'premium';

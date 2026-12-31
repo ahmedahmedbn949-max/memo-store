@@ -1,13 +1,8 @@
 import { Router, type Request, type Response } from 'express';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { initializeApp, getApps } from 'firebase-admin/app';
 import { getAuth, type DecodedIdToken } from 'firebase-admin/auth';
 import { GoogleGenAI } from '@google/genai';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+import { FIREBASE_PROJECT_ID, FIRESTORE_REST_BASE } from './firebaseConfig.ts';
 
 const ROOT_ADMIN_EMAIL = 'ahmedahmedbn949@gmail.com';
 const ALLOWED_MODELS = ['gemini-helium', 'gemini-4-hydrogen', 'gemini-3.5-flash-lite'] as const;
@@ -15,22 +10,9 @@ type AllowedModel = (typeof ALLOWED_MODELS)[number];
 type MemoAiPlanId = 'free' | 'pro' | 'premium';
 type DetectedRole = 'admin' | 'merchant' | 'affiliate' | 'pending';
 
-interface FirebaseAppletConfig {
-  projectId: string;
-  firestoreDatabaseId?: string;
-}
-
-const localConfigPath = path.resolve(__dirname, '..', 'firebase-applet-config.json');
-const cwdConfigPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
-const configPath = fs.existsSync(localConfigPath) ? localConfigPath : cwdConfigPath;
-const firebaseConfig: FirebaseAppletConfig = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-const PROJECT_ID = firebaseConfig.projectId;
-const DATABASE_ID = firebaseConfig.firestoreDatabaseId || '(default)';
-const FIRESTORE_REST_BASE = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/${DATABASE_ID}/documents`;
-
 // Initialize Firebase Admin with projectId only — verifyIdToken() needs zero IAM privileges
 if (!getApps().length) {
-  initializeApp({ projectId: PROJECT_ID });
+  initializeApp({ projectId: FIREBASE_PROJECT_ID });
 }
 
 interface PlanConfig {
