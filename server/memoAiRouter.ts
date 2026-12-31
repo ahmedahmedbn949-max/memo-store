@@ -20,7 +20,9 @@ interface FirebaseAppletConfig {
   firestoreDatabaseId?: string;
 }
 
-const configPath = path.resolve(__dirname, '..', 'firebase-applet-config.json');
+const localConfigPath = path.resolve(__dirname, '..', 'firebase-applet-config.json');
+const cwdConfigPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+const configPath = fs.existsSync(localConfigPath) ? localConfigPath : cwdConfigPath;
 const firebaseConfig: FirebaseAppletConfig = JSON.parse(fs.readFileSync(configPath, 'utf8'));
 const PROJECT_ID = firebaseConfig.projectId;
 const DATABASE_ID = firebaseConfig.firestoreDatabaseId || '(default)';

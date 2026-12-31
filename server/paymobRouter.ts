@@ -10,7 +10,9 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const ROOT_ADMIN_EMAIL = 'ahmedahmedbn949@gmail.com';
-const configPath = path.resolve(__dirname, '..', 'firebase-applet-config.json');
+const localConfigPath = path.resolve(__dirname, '..', 'firebase-applet-config.json');
+const cwdConfigPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+const configPath = fs.existsSync(localConfigPath) ? localConfigPath : cwdConfigPath;
 const firebaseConfig = JSON.parse(fs.readFileSync(configPath, 'utf8'));
 const PROJECT_ID = firebaseConfig.projectId;
 const DATABASE_ID = firebaseConfig.firestoreDatabaseId || '(default)';

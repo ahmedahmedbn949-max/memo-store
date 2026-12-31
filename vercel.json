@@ -37,6 +37,12 @@
       ]
     }
   ],
+  "functions": {
+    "api/index.ts": {
+      "maxDuration": 60,
+      "includeFiles": "firebase-applet-config.json"
+    }
+  },
   "rewrites": [
     {
       "source": "/__/auth/(.*)",
@@ -45,6 +51,10 @@
     {
       "source": "/__/firebase/(.*)",
       "destination": "https://daring-enigma-n4cnq.firebaseapp.com/__/firebase/$1"
+    },
+    {
+      "source": "/api/(.*)",
+      "destination": "/api/index"
     },
     {
       "source": "/(.*)",

@@ -585,6 +585,17 @@ function AdminMemoAiSectionInner() {
               <p dir="ltr" className="font-mono text-[11px] opacity-75 break-all">
                 {diagResult.method || 'POST'} {diagResult.endpoint || '/api/memo-ai/admin/test-connection'} · Interactions REST
               </p>
+              {!diagResult.ok && (diagResult.requestOrigin || diagResult.contentType || diagResult.allowHeader) && (
+                <p dir="ltr" className="font-mono text-[10px] opacity-70 break-all">
+                  {[
+                    diagResult.requestOrigin ? `Origin: ${diagResult.requestOrigin}` : '',
+                    diagResult.contentType ? `Content-Type: ${diagResult.contentType}` : '',
+                    diagResult.allowHeader ? `Allow: ${diagResult.allowHeader}` : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </p>
+              )}
               {diagResult.ok && diagResult.sample && <p className="opacity-90">عينة الرد: "{diagResult.sample}"</p>}
               {!diagResult.ok && (
                 <p className="opacity-85">لم يتم حفظ أو اعتماد أي إعدادات نتيجة هذا الفحص الفاشل.</p>

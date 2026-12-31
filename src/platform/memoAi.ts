@@ -1008,7 +1008,16 @@ async function fetchValidatedJson(
   user: User,
   url: string,
   options: { method?: 'GET' | 'POST'; body?: unknown; timeoutMs?: number; label: string }
-): Promise<{ ok: boolean; status: number; data: any; errorMessage?: string; errorCode?: string }> {
+): Promise<{
+  ok: boolean;
+  status: number;
+  data: any;
+  errorMessage?: string;
+  errorCode?: string;
+  contentType?: string;
+  allowHeader?: string;
+  requestOrigin?: string;
+}> {
   const runRequest = async (forceRefreshToken: boolean) => {
     const token = await user.getIdToken(forceRefreshToken);
     const headers: Record<string, string> = {
@@ -1046,9 +1055,13 @@ async function fetchValidatedJson(
         : inspected.kind === 'json' && typeof inspected.data?.error === 'string'
         ? inspected.data.error
         : `http_${res.status}`;
+    const allowHeader = res.headers.get('allow') || undefined;
+    const requestOrigin = typeof window !== 'undefined' ? window.location.origin : undefined;
     console.error(`[Memo AI] ${options.label} HTTP error:`, {
       status: res.status,
       contentType: inspected.contentType,
+      allowHeader,
+      requestOrigin,
       kind: inspected.kind,
       code: errorCode,
       preview: inspected.kind === 'html' ? 'HTML_BODY' : inspected.preview.slice(0, 80),
@@ -1059,6 +1072,9 @@ async function fetchValidatedJson(
       data: inspected.kind === 'json' ? inspected.data : null,
       errorCode,
       errorMessage: getArabicHttpErrorMessage(res.status, serverMessage),
+      contentType: inspected.contentType || undefined,
+      allowHeader,
+      requestOrigin,
     };
   }
 
@@ -1123,6 +1139,9 @@ export interface GeminiDiagnosticResult {
   endpoint?: string;
   method?: string;
   protocol?: 'interactions_rest';
+  contentType?: string;
+  allowHeader?: string;
+  requestOrigin?: string;
   message: string;
 }
 
@@ -1209,6 +1228,9 @@ export async function adminTestGeminiConnection(
       endpoint,
       method,
       protocol: 'interactions_rest',
+      contentType: result.contentType,
+      allowHeader: result.allowHeader,
+      requestOrigin: result.requestOrigin,
       message: result.errorMessage || 'تعذر اختبار اتصال Gemini.',
     };
   }
