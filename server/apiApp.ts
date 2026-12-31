@@ -96,11 +96,16 @@ export function createApiApp() {
 
   // Ensure any unexpected runtime error under /api returns structured JSON (never HTML)
   app.use('/api', (err: any, req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    const rawMsg = String(err?.message || err);
+    const safeMsg = (process.env.GEMINI_API_KEY ? rawMsg.replaceAll(process.env.GEMINI_API_KEY, '[REDACTED]') : rawMsg)
+      .replace(/AIza[0-9A-Za-z_-]{20,}/g, '[REDACTED]')
+      .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]')
+      .slice(0, 200);
     console.error('[API] unhandled error:', {
       method: req.method,
       path: req.path,
       name: err?.name || 'Error',
-      message: String(err?.message || err).slice(0, 200),
+      message: safeMsg,
     });
     if (res.headersSent) return;
     res.status(500).json({

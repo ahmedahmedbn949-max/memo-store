@@ -124,6 +124,16 @@ const inFlightRequestsByUid = new Map<string, number>();
 const processedRequestIds = new Map<string, { expiresAt: number; usage: ServerUsageRecord }>();
 const REQUEST_ID_TTL_MS = 10 * 60 * 1000;
 
+function sanitizeSecretText(raw: unknown, secret?: string): string {
+  let text = String(raw || '').replace(/\s+/g, ' ');
+  if (secret) text = text.replaceAll(secret, '[REDACTED]');
+  return text
+    .replace(/AIza[0-9A-Za-z_-]{20,}/g, '[REDACTED]')
+    .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]')
+    .replace(/(x-goog-api-key["']?\s*[:=]\s*["']?)[^\s"',}]+/gi, '$1[REDACTED]')
+    .slice(0, 260);
+}
+
 function cleanupExpiredRequestIds() {
   const now = Date.now();
   if (processedRequestIds.size < 200) return;
@@ -1043,7 +1053,10 @@ memoAiRouter.post('/chat', async (req: Request, res: Response) => {
     res.end();
   } catch (err: any) {
     const status = Number(err?.status || err?.statusCode || err?.code || 500);
-    console.error('[Memo AI] /chat error:', { status, message: err?.message || String(err) });
+    console.error('[Memo AI] /chat error:', {
+      status,
+      message: sanitizeSecretText(err?.message || err?.cause?.message || String(err), apiKey) || 'unknown',
+    });
 
     let code = 'upstream_error';
     let msg = 'حدث خطأ أثناء الاتصال بخدمة Memo AI. لم يتم خصم أي رسالة من رصيدك، حاول مرة أخرى.';
@@ -1174,11 +1187,7 @@ memoAiRouter.post('/admin/test-connection', async (req: Request, res: Response) 
       ? `النموذج ${model} غير متاح حالياً لدى Gemini API (HTTP 404).`
       : 'فشل الاتصال بخدمة Gemini API حالياً.';
 
-    const rawUpstreamMsg = String(err?.message || err?.cause?.message || '').replace(/\s+/g, ' ');
-    const sanitizedUpstreamMsg = rawUpstreamMsg
-      .replaceAll(apiKey, '[REDACTED]')
-      .replace(/AIza[0-9A-Za-z_-]{20,}/g, '[REDACTED]')
-      .slice(0, 260);
+    const sanitizedUpstreamMsg = sanitizeSecretText(err?.message || err?.cause?.message || '', apiKey);
 
     console.error('[Memo AI] /admin/test-connection error:', {
       status,

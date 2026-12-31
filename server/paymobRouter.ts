@@ -422,8 +422,14 @@ paymobRouter.post('/checkout', async (req: Request, res: Response) => {
       checkoutUrl,
       message: 'تم تجهيز صفحة الدفع الآمنة عبر Paymob.',
     });
-  } catch (err) {
-    console.error('[Paymob] checkout error:', err);
+  } catch (err: any) {
+    console.error('[Paymob] checkout error:', {
+      name: err?.name || 'Error',
+      message: String(err?.message || 'unknown')
+        .replace(/AIza[0-9A-Za-z_-]{20,}/g, '[REDACTED]')
+        .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]')
+        .slice(0, 200),
+    });
     res.status(500).json({ error: 'payment_error', message: 'حدث خطأ أثناء تجهيز عملية الدفع.' });
   }
 });
