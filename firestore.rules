@@ -133,7 +133,9 @@ service cloud.firestore {
           'affiliateCommission', 'platformFee', 'merchantNet', 'stock',
           'weightDimensions', 'shippingMode', 'shippingCost', 'returnPolicyAr',
           'specsAr', 'marketingCopyAr', 'imageUrl', 'videoUrl',
-          'status', 'isActive', 'rejectionReason', 'createdAt', 'updatedAt'
+          'status', 'isActive', 'rejectionReason',
+          'supplierId', 'supplierName', 'externalProductId', 'lastSyncedAt',
+          'createdAt', 'updatedAt'
         ])
         && isValidId(data.merchantId)
         && isValidId(data.merchantUid)
@@ -161,6 +163,10 @@ service cloud.firestore {
         && data.status in ['pending_review', 'approved', 'rejected', 'hidden']
         && data.isActive is bool
         && (!('rejectionReason' in data) || (data.rejectionReason is string && data.rejectionReason.size() <= 400))
+        && (!('supplierId' in data) || (data.supplierId is string && data.supplierId.size() <= 128 && data.supplierId.matches('^[a-zA-Z0-9_\\-]*$')))
+        && (!('supplierName' in data) || (data.supplierName is string && data.supplierName.size() <= 120))
+        && (!('externalProductId' in data) || (data.externalProductId is string && data.externalProductId.size() <= 120))
+        && (!('lastSyncedAt' in data) || (data.lastSyncedAt is string && data.lastSyncedAt.size() <= 40))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -703,6 +709,103 @@ service cloud.firestore {
         && data.content is string && data.content.size() >= 1 && data.content.size() <= 12000
         && data.model is string && data.model.size() <= 60
         && data.isError is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSupplier(data) {
+      return data.keys().hasAll([
+          'id', 'name', 'supplierType', 'adapterKey', 'status',
+          'connectionStatus', 'syncMethod', 'defaultMarginPercent',
+          'productsCount', 'ordersCount', 'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'description', 'websiteUrl', 'logoUrl',
+          'supplierType', 'adapterKey', 'status', 'connectionStatus',
+          'connectionMessage', 'syncMethod', 'defaultMarginPercent',
+          'apiBaseUrl', 'productsCount', 'ordersCount', 'lastSyncedAt',
+          'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+        && (!('description' in data) || (data.description is string && data.description.size() <= 1000))
+        && (!('websiteUrl' in data) || (data.websiteUrl is string && data.websiteUrl.size() <= 400))
+        && (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 500))
+        && data.supplierType in ['taager', 'rest_api', 'custom_webhook', 'manual_catalog', 'other']
+        && data.adapterKey in ['taager', 'generic_rest', 'manual']
+        && data.status in ['active', 'inactive', 'paused']
+        && data.connectionStatus in ['not_configured', 'connected', 'failed', 'untested']
+        && (!('connectionMessage' in data) || (data.connectionMessage is string && data.connectionMessage.size() <= 400))
+        && data.syncMethod in ['manual', 'api_pull', 'webhook']
+        && data.defaultMarginPercent is number && data.defaultMarginPercent >= 0 && data.defaultMarginPercent <= 200
+        && (!('apiBaseUrl' in data) || (data.apiBaseUrl is string && data.apiBaseUrl.size() <= 400))
+        && data.productsCount is number && data.productsCount >= 0 && data.productsCount <= 1000000
+        && data.ordersCount is number && data.ordersCount >= 0 && data.ordersCount <= 10000000
+        && (!('lastSyncedAt' in data) || (data.lastSyncedAt is string && data.lastSyncedAt.size() <= 40))
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSupplierIntegration(data) {
+      return data.keys().hasAll([
+          'supplierId', 'adapterKey', 'authType', 'syncMethod',
+          'autoApproveProducts', 'lastTestStatus', 'updatedByUid', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'supplierId', 'adapterKey', 'authType', 'apiBaseUrl',
+          'apiKeyHeaderName', 'apiSecretHeaderName', 'productsEndpoint',
+          'secretEnvKeyName', 'secretEnvSecretName', 'syncMethod',
+          'autoApproveProducts', 'webhookPath', 'lastTestAt',
+          'lastTestStatus', 'lastTestLatencyMs', 'lastTestHttpStatus',
+          'lastTestMessage', 'updatedByUid', 'updatedAt'
+        ])
+        && isValidId(data.supplierId)
+        && data.adapterKey in ['taager', 'generic_rest', 'manual']
+        && data.authType in ['none', 'api_key_header', 'bearer_token', 'api_key_and_secret']
+        && (!('apiBaseUrl' in data) || (data.apiBaseUrl is string && data.apiBaseUrl.size() <= 400))
+        && (!('apiKeyHeaderName' in data) || (data.apiKeyHeaderName is string && data.apiKeyHeaderName.size() <= 80))
+        && (!('apiSecretHeaderName' in data) || (data.apiSecretHeaderName is string && data.apiSecretHeaderName.size() <= 80))
+        && (!('productsEndpoint' in data) || (data.productsEndpoint is string && data.productsEndpoint.size() <= 200))
+        && (!('secretEnvKeyName' in data) || (data.secretEnvKeyName is string && data.secretEnvKeyName.size() <= 80 && data.secretEnvKeyName.matches('^$|^[A-Z][A-Z0-9_]{2,63}$')))
+        && (!('secretEnvSecretName' in data) || (data.secretEnvSecretName is string && data.secretEnvSecretName.size() <= 80 && data.secretEnvSecretName.matches('^$|^[A-Z][A-Z0-9_]{2,63}$')))
+        && data.syncMethod in ['manual', 'api_pull', 'webhook']
+        && data.autoApproveProducts is bool
+        && (!('webhookPath' in data) || (data.webhookPath is string && data.webhookPath.size() <= 200))
+        && (!('lastTestAt' in data) || (data.lastTestAt is string && data.lastTestAt.size() <= 40))
+        && data.lastTestStatus in ['untested', 'ok', 'failed']
+        && (!('lastTestLatencyMs' in data) || (data.lastTestLatencyMs is number && data.lastTestLatencyMs >= 0 && data.lastTestLatencyMs <= 300000))
+        && (!('lastTestHttpStatus' in data) || (data.lastTestHttpStatus is number && data.lastTestHttpStatus >= 0 && data.lastTestHttpStatus <= 599))
+        && (!('lastTestMessage' in data) || (data.lastTestMessage is string && data.lastTestMessage.size() <= 400))
+        && isValidId(data.updatedByUid)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSyncLog(data) {
+      return data.keys().hasAll([
+          'id', 'supplierId', 'supplierName', 'adapterKey', 'action',
+          'status', 'itemsTotal', 'itemsCreated', 'itemsUpdated', 'itemsSkipped',
+          'message', 'actorUid', 'actorEmail', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'supplierId', 'supplierName', 'adapterKey', 'action',
+          'status', 'itemsTotal', 'itemsCreated', 'itemsUpdated', 'itemsSkipped',
+          'httpStatus', 'latencyMs', 'message', 'actorUid', 'actorEmail', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.supplierId)
+        && data.supplierName is string && data.supplierName.size() >= 1 && data.supplierName.size() <= 120
+        && data.adapterKey in ['taager', 'generic_rest', 'manual']
+        && data.action in ['connection_test', 'import_preview', 'product_import', 'price_stock_sync', 'status_change', 'manual_entry']
+        && data.status in ['success', 'partial', 'failed', 'unverified']
+        && data.itemsTotal is number && data.itemsTotal >= 0 && data.itemsTotal <= 100000
+        && data.itemsCreated is number && data.itemsCreated >= 0 && data.itemsCreated <= 100000
+        && data.itemsUpdated is number && data.itemsUpdated >= 0 && data.itemsUpdated <= 100000
+        && data.itemsSkipped is number && data.itemsSkipped >= 0 && data.itemsSkipped <= 100000
+        && (!('httpStatus' in data) || (data.httpStatus is number && data.httpStatus >= 0 && data.httpStatus <= 599))
+        && (!('latencyMs' in data) || (data.latencyMs is number && data.latencyMs >= 0 && data.latencyMs <= 300000))
+        && data.message is string && data.message.size() <= 500
+        && isValidId(data.actorUid)
+        && data.actorEmail is string && data.actorEmail.size() <= 160
         && data.createdAt is timestamp;
     }
 
@@ -1388,6 +1491,48 @@ service cloud.firestore {
         allow delete: if isValidId(conversationId) && isValidId(messageId)
           && (isAdmin() || (isSignedIn() && resource.data.userUid == request.auth.uid));
       }
+    }
+
+    // --- Suppliers Management (Strictly Admin-Only; zero API secrets in Firestore) ---
+    match /suppliers/{supplierId} {
+      allow get: if isAdmin() && isValidId(supplierId);
+      allow list: if isRootAdmin();
+      allow create: if isAdmin() && isValidId(supplierId) && isValidSupplier(incoming())
+        && incoming().id == supplierId
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(supplierId) && isValidSupplier(incoming())
+        && incoming().id == existing().id
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(supplierId);
+    }
+
+    match /supplier_integrations/{supplierId} {
+      allow get: if isAdmin() && isValidId(supplierId);
+      allow list: if isRootAdmin();
+      allow create: if isAdmin() && isValidId(supplierId) && isValidSupplierIntegration(incoming())
+        && incoming().supplierId == supplierId
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(supplierId) && isValidSupplierIntegration(incoming())
+        && incoming().supplierId == existing().supplierId
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(supplierId);
+    }
+
+    match /sync_logs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isRootAdmin();
+      allow create: if isAdmin() && isValidId(logId) && isValidSyncLog(incoming())
+        && incoming().id == logId
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(logId);
     }
 
     // --- Legacy MemoStore Collections (Protected / Admin Managed) ---

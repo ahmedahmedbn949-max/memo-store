@@ -18,6 +18,7 @@ import {
   Store,
   Trash2,
   TrendingUp,
+  Truck,
   Users,
   Wallet,
   X,
@@ -26,6 +27,7 @@ import { AdminAnalyticsCharts } from '../../components/platform/AdminCharts';
 import { AdminMemoAiSection } from '../../components/platform/AdminMemoAiSection';
 import { AdminReferralSupportPanel } from '../../components/platform/AffiliateSections';
 import { AdminStorefrontSection } from '../../components/platform/AdminStorefrontSection';
+import { AdminSuppliersSection } from '../../components/platform/AdminSuppliersSection';
 import { BrandLogoMark } from '../../components/platform/BrandLogo';
 import { DashboardLayout, KpiBlock, type DashboardNavItem } from '../../components/platform/DashboardLayout';
 import { PaginationBar, usePagination } from '../../components/platform/UiPrimitives';
@@ -92,7 +94,7 @@ import type {
   WithdrawalStatus,
 } from '../../platform/types';
 
-type AdminTab = 'overview' | 'affiliates' | 'merchants' | 'products' | 'orders' | 'finance' | 'storefront' | 'memo-ai' | 'settings';
+type AdminTab = 'overview' | 'affiliates' | 'merchants' | 'suppliers' | 'products' | 'orders' | 'finance' | 'storefront' | 'memo-ai' | 'settings';
 type FinanceSection = 'commissions' | 'withdrawals' | 'settlements';
 
 const inputCls = 'w-full px-3.5 py-2.5 text-sm ds-input';
@@ -340,6 +342,7 @@ export function AdminDashboardPage() {
     { key: 'overview', label: 'نظرة عامة', icon: LayoutDashboard },
     { key: 'affiliates', label: 'المسوقون', icon: Users, badgeCount: overview.pendingAffiliates },
     { key: 'merchants', label: 'التجار والمصانع', icon: Store, badgeCount: overview.pendingMerchants },
+    { key: 'suppliers', label: 'إدارة الموردين', icon: Truck },
     { key: 'products', label: 'المنتجات والمراجعة', icon: Package, badgeCount: overview.pendingProducts },
     { key: 'orders', label: 'الطلبات والشحن', icon: ClipboardList, badgeCount: overview.newOrders },
     { key: 'finance', label: 'المالية والسحوبات', icon: Wallet, badgeCount: overview.pendingWithdrawals },
@@ -1403,6 +1406,9 @@ export function AdminDashboardPage() {
 
       {/* 6.8 MEMO AI MANAGEMENT */}
       {activeTab === 'memo-ai' && <AdminMemoAiSection />}
+
+      {/* 6.9 SUPPLIERS MANAGEMENT */}
+      {activeTab === 'suppliers' && <AdminSuppliersSection />}
 
       {/* 7. SETTINGS & AUDIT LOGS */}
       {activeTab === 'settings' && (

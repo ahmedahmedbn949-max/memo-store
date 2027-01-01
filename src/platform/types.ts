@@ -124,6 +124,10 @@ export interface MvProduct {
   status: ProductStatus;
   isActive: boolean;
   rejectionReason?: string;
+  supplierId?: string;
+  supplierName?: string;
+  externalProductId?: string;
+  lastSyncedAt?: string;
   createdAt?: FirestoreTimestampLike;
   updatedAt?: FirestoreTimestampLike;
 }

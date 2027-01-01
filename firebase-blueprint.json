@@ -93,6 +93,10 @@
         "status": { "type": "string", "enum": ["pending_review", "approved", "rejected", "hidden"] },
         "isActive": { "type": "boolean" },
         "rejectionReason": { "type": "string", "maxLength": 400 },
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "supplierName": { "type": "string", "maxLength": 120 },
+        "externalProductId": { "type": "string", "maxLength": 120 },
+        "lastSyncedAt": { "type": "string", "maxLength": 40 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -560,6 +564,84 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "conversationId", "userUid", "sender", "content", "model", "isError", "createdAt"]
+    },
+    "Supplier": {
+      "title": "Supplier",
+      "description": "External supplier record managed exclusively by Admin (zero API secrets stored here).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "websiteUrl": { "type": "string", "maxLength": 400 },
+        "logoUrl": { "type": "string", "maxLength": 500 },
+        "supplierType": { "type": "string", "enum": ["taager", "rest_api", "custom_webhook", "manual_catalog", "other"] },
+        "adapterKey": { "type": "string", "enum": ["taager", "generic_rest", "manual"] },
+        "status": { "type": "string", "enum": ["active", "inactive", "paused"] },
+        "connectionStatus": { "type": "string", "enum": ["not_configured", "connected", "failed", "untested"] },
+        "connectionMessage": { "type": "string", "maxLength": 400 },
+        "syncMethod": { "type": "string", "enum": ["manual", "api_pull", "webhook"] },
+        "defaultMarginPercent": { "type": "number" },
+        "apiBaseUrl": { "type": "string", "maxLength": 400 },
+        "productsCount": { "type": "number" },
+        "ordersCount": { "type": "number" },
+        "lastSyncedAt": { "type": "string", "maxLength": 40 },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "supplierType", "adapterKey", "status", "connectionStatus", "syncMethod", "defaultMarginPercent", "productsCount", "ordersCount", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "SupplierIntegration": {
+      "title": "SupplierIntegration",
+      "description": "Non-secret API adapter configuration pointing only to server-side SUPPLIER_* environment variable names.",
+      "type": "object",
+      "properties": {
+        "supplierId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "adapterKey": { "type": "string", "enum": ["taager", "generic_rest", "manual"] },
+        "authType": { "type": "string", "enum": ["none", "api_key_header", "bearer_token", "api_key_and_secret"] },
+        "apiBaseUrl": { "type": "string", "maxLength": 400 },
+        "apiKeyHeaderName": { "type": "string", "maxLength": 80 },
+        "apiSecretHeaderName": { "type": "string", "maxLength": 80 },
+        "productsEndpoint": { "type": "string", "maxLength": 200 },
+        "secretEnvKeyName": { "type": "string", "maxLength": 80 },
+        "secretEnvSecretName": { "type": "string", "maxLength": 80 },
+        "syncMethod": { "type": "string", "enum": ["manual", "api_pull", "webhook"] },
+        "autoApproveProducts": { "type": "boolean" },
+        "webhookPath": { "type": "string", "maxLength": 200 },
+        "lastTestAt": { "type": "string", "maxLength": 40 },
+        "lastTestStatus": { "type": "string", "enum": ["untested", "ok", "failed"] },
+        "lastTestLatencyMs": { "type": "number" },
+        "lastTestHttpStatus": { "type": "number" },
+        "lastTestMessage": { "type": "string", "maxLength": 400 },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["supplierId", "adapterKey", "authType", "syncMethod", "autoApproveProducts", "lastTestStatus", "updatedByUid", "updatedAt"]
+    },
+    "SyncLog": {
+      "title": "SyncLog",
+      "description": "Immutable administrative audit log for supplier connection tests, product imports, and sync operations.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "supplierId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "supplierName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "adapterKey": { "type": "string", "enum": ["taager", "generic_rest", "manual"] },
+        "action": { "type": "string", "enum": ["connection_test", "import_preview", "product_import", "price_stock_sync", "status_change", "manual_entry"] },
+        "status": { "type": "string", "enum": ["success", "partial", "failed", "unverified"] },
+        "itemsTotal": { "type": "number" },
+        "itemsCreated": { "type": "number" },
+        "itemsUpdated": { "type": "number" },
+        "itemsSkipped": { "type": "number" },
+        "httpStatus": { "type": "number" },
+        "latencyMs": { "type": "number" },
+        "message": { "type": "string", "maxLength": 500 },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "supplierId", "supplierName", "adapterKey", "action", "status", "itemsTotal", "itemsCreated", "itemsUpdated", "itemsSkipped", "message", "actorUid", "actorEmail", "createdAt"]
     }
   },
   "firestore": {
@@ -591,6 +673,9 @@
     "/memo_ai_subscriptions/{userId}": { "schema": "MemoAiSubscription", "description": "User Memo AI subscription tiers (admin-managed)." },
     "/memo_ai_usage/{userId}": { "schema": "MemoAiUsage", "description": "Per-user monotonic Memo AI usage counters." },
     "/memo_ai_conversations/{conversationId}": { "schema": "MemoAiConversation", "description": "User-owned Memo AI conversation headers." },
-    "/memo_ai_conversations/{conversationId}/messages/{messageId}": { "schema": "MemoAiMessage", "description": "Messages belonging to a Memo AI conversation." }
+    "/memo_ai_conversations/{conversationId}/messages/{messageId}": { "schema": "MemoAiMessage", "description": "Messages belonging to a Memo AI conversation." },
+    "/suppliers/{supplierId}": { "schema": "Supplier", "description": "External suppliers managed exclusively by Admin (no secrets)." },
+    "/supplier_integrations/{supplierId}": { "schema": "SupplierIntegration", "description": "Non-secret supplier API adapter settings (env var pointers only)." },
+    "/sync_logs/{logId}": { "schema": "SyncLog", "description": "Immutable supplier sync and connection test logs." }
   }
 }

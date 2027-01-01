@@ -1,6 +1,7 @@
 import express from 'express';
 import { memoAiRouter } from './memoAiRouter.ts';
 import { paymobRouter } from './paymobRouter.ts';
+import { suppliersRouter } from './suppliers/suppliersRouter.ts';
 
 export function createApiApp() {
   const app = express();
@@ -85,6 +86,7 @@ export function createApiApp() {
 
   app.use('/api/memo-ai/payments', paymobRouter);
   app.use('/api/memo-ai', memoAiRouter);
+  app.use('/api/suppliers', suppliersRouter);
 
   // Prevent unknown /api/* requests from falling through to SPA index.html (200 text/html)
   app.use('/api', (req, res) => {
