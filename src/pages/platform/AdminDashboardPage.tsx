@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   ClipboardList,
@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { AdminAnalyticsCharts } from '../../components/platform/AdminCharts';
 import { AdminMemoAiSection } from '../../components/platform/AdminMemoAiSection';
+import { AdminMerchantsSection } from '../../components/platform/AdminMerchantsSection';
 import { AdminReferralSupportPanel } from '../../components/platform/AffiliateSections';
 import { AdminStorefrontSection } from '../../components/platform/AdminStorefrontSection';
 import { AdminSuppliersSection } from '../../components/platform/AdminSuppliersSection';
@@ -73,7 +74,6 @@ import {
   adminSeedInitialPlatformData,
   adminUpdateAffiliateStatus,
   adminUpdateCommissionStatus,
-  adminUpdateMerchantStatus,
   saveProductByMerchantOrAdmin,
   updateOrderStatusAndShipment,
 } from '../../platform/operations';
@@ -99,6 +99,37 @@ type FinanceSection = 'commissions' | 'withdrawals' | 'settlements';
 
 const inputCls = 'w-full px-3.5 py-2.5 text-sm ds-input';
 
+const VALID_ADMIN_TABS: AdminTab[] = [
+  'overview',
+  'affiliates',
+  'merchants',
+  'suppliers',
+  'products',
+  'orders',
+  'finance',
+  'storefront',
+  'memo-ai',
+  'settings',
+];
+
+function resolveAdminTabFromPath(path: string): AdminTab {
+  const [rawBase, rawQuery = ''] = path.split('?');
+  const base = rawBase.replace(/\/+$/, '') || '/admin';
+  if (base === '/admin/suppliers' || base === '/admin/merchants') return 'merchants';
+  if (base === '/admin/suppliers-api') return 'suppliers';
+  const params = new URLSearchParams(rawQuery);
+  const tabParam = params.get('tab') as AdminTab | null;
+  if (tabParam && VALID_ADMIN_TABS.includes(tabParam)) return tabParam;
+  return 'overview';
+}
+
+function getAdminRouteForTab(tab: AdminTab): string {
+  if (tab === 'merchants') return '/admin/suppliers';
+  if (tab === 'suppliers') return '/admin/suppliers-api';
+  if (tab === 'overview') return '/admin';
+  return `/admin?tab=${tab}`;
+}
+
 export function AdminDashboardPage() {
   const {
     user,
@@ -116,18 +147,31 @@ export function AdminDashboardPage() {
     platformConfig,
     signInWithGoogle,
     authBusy,
+    currentPath,
     navigate,
     showToast,
   } = usePlatform();
 
-  const [activeTab, setActiveTab] = useState<AdminTab>('overview');
+  const [activeTab, setActiveTabState] = useState<AdminTab>(() => resolveAdminTabFromPath(currentPath));
   const [financeSection, setFinanceSection] = useState<FinanceSection>('withdrawals');
   const [seeding, setSeeding] = useState(false);
+
+  useEffect(() => {
+    const resolved = resolveAdminTabFromPath(currentPath);
+    setActiveTabState(resolved);
+  }, [currentPath]);
+
+  const setActiveTab = (tab: AdminTab) => {
+    setActiveTabState(tab);
+    const nextUrl = getAdminRouteForTab(tab);
+    if (window.location.pathname + window.location.search !== nextUrl) {
+      window.history.replaceState({}, '', nextUrl);
+    }
+  };
 
   // Filters
   const [affFilter, setAffFilter] = useState<'all' | ApprovalStatus>('all');
   const [affSearch, setAffSearch] = useState('');
-  const [merFilter, setMerFilter] = useState<'all' | ApprovalStatus>('all');
   const [merSearch, setMerSearch] = useState('');
   const [prodFilter, setProdFilter] = useState<'all' | ProductStatus>('all');
   const [prodCategoryFilter, setProdCategoryFilter] = useState('all');
@@ -142,11 +186,6 @@ export function AdminDashboardPage() {
   const [selectedAffiliate, setSelectedAffiliate] = useState<Affiliate | null>(null);
   const [affActionModal, setAffActionModal] = useState<{ affiliate: Affiliate; status: ApprovalStatus } | null>(null);
   const [affReason, setAffReason] = useState('');
-
-  const [selectedMerchant, setSelectedMerchant] = useState<Merchant | null>(null);
-  const [merActionModal, setMerActionModal] = useState<{ merchant: Merchant; status: ApprovalStatus } | null>(null);
-  const [merFeePercent, setMerFeePercent] = useState('5');
-  const [merReason, setMerReason] = useState('');
 
   const [productModalOpen, setProductModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<MvProduct | null>(null);
@@ -187,20 +226,6 @@ export function AdminDashboardPage() {
       );
     });
   }, [affiliates, affFilter, affSearch]);
-
-  const filteredMerchants = useMemo(() => {
-    const q = merSearch.trim().toLowerCase();
-    return merchants.filter((m) => {
-      if (merFilter !== 'all' && m.status !== merFilter) return false;
-      if (!q) return true;
-      return (
-        m.businessName.toLowerCase().includes(q) ||
-        m.ownerName.toLowerCase().includes(q) ||
-        m.email.toLowerCase().includes(q) ||
-        m.phone.toLowerCase().includes(q)
-      );
-    });
-  }, [merchants, merFilter, merSearch]);
 
   const extraProductCategories = useMemo(
     () => getExtraProductCategories(products.map((p) => p.category)),
@@ -256,7 +281,6 @@ export function AdminDashboardPage() {
 
   // Pagination (10 rows per page)
   const affPager = usePagination(filteredAffiliates, 10);
-  const merPager = usePagination(filteredMerchants, 10);
   const prodPager = usePagination(filteredProducts, 10);
   const orderPager = usePagination(filteredOrders, 10);
   const withPager = usePagination(filteredWithdrawals, 10);
@@ -341,8 +365,8 @@ export function AdminDashboardPage() {
   const navItems: DashboardNavItem[] = [
     { key: 'overview', label: 'نظرة عامة', icon: LayoutDashboard },
     { key: 'affiliates', label: 'المسوقون', icon: Users, badgeCount: overview.pendingAffiliates },
-    { key: 'merchants', label: 'التجار والمصانع', icon: Store, badgeCount: overview.pendingMerchants },
-    { key: 'suppliers', label: 'إدارة الموردين', icon: Truck },
+    { key: 'merchants', label: 'إدارة الموردين', icon: Store, badgeCount: overview.pendingMerchants },
+    { key: 'suppliers', label: 'موردو API (خارجي)', icon: Truck },
     { key: 'products', label: 'المنتجات والمراجعة', icon: Package, badgeCount: overview.pendingProducts },
     { key: 'orders', label: 'الطلبات والشحن', icon: ClipboardList, badgeCount: overview.newOrders },
     { key: 'finance', label: 'المالية والسحوبات', icon: Wallet, badgeCount: overview.pendingWithdrawals },
@@ -379,30 +403,6 @@ export function AdminDashboardPage() {
       setAffReason('');
     } catch {
       showToast('تعذر تحديث حالة المسوق.', 'error');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleConfirmMerchantAction = async () => {
-    if (!merActionModal) return;
-    setBusy(true);
-    try {
-      const feeNum = Number(merFeePercent);
-      await adminUpdateMerchantStatus({
-        merchant: merActionModal.merchant,
-        status: merActionModal.status,
-        platformFeePercent:
-          merActionModal.status === 'approved' && Number.isFinite(feeNum) ? feeNum : undefined,
-        rejectionReason: merActionModal.status === 'rejected' ? merReason : undefined,
-        adminUid: user.uid,
-        adminEmail: user.email || '',
-      });
-      showToast(`تم تحديث حالة التاجر إلى: ${APPROVAL_STATUS_LABELS[merActionModal.status]}`, 'success');
-      setMerActionModal(null);
-      setMerReason('');
-    } catch {
-      showToast('تعذر تحديث حالة التاجر.', 'error');
     } finally {
       setBusy(false);
     }
@@ -484,7 +484,7 @@ export function AdminDashboardPage() {
         activeTab === 'affiliates'
           ? 'ابحث عن مسوق...'
           : activeTab === 'merchants'
-          ? 'ابحث عن تاجر...'
+          ? 'ابحث عن مورد...'
           : activeTab === 'products'
           ? 'ابحث عن منتج...'
           : 'ابحث برقم الطلب أو العميل...'
@@ -775,138 +775,20 @@ export function AdminDashboardPage() {
         </div>
       )}
 
-      {/* 3. MERCHANTS */}
+      {/* 3. SUPPLIERS / MERCHANTS (Firestore collection: merchants) */}
       {activeTab === 'merchants' && (
-        <div className="space-y-6">
-          <div className="flex flex-col md:flex-row gap-3 justify-between">
-            <div className="flex items-center gap-2 overflow-x-auto pb-1">
-              {(['all', 'pending', 'approved', 'rejected', 'suspended'] as const).map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  onClick={() => setMerFilter(s)}
-                  className={`px-3.5 py-2 rounded-lg text-xs font-medium whitespace-nowrap cursor-pointer ${
-                    merFilter === s
-                      ? 'bg-[#3346D3] text-white shadow-sm'
-                      : 'bg-white border border-[#E7EAF3] text-[#55607A] hover:text-[#3346D3]'
-                  }`}
-                >
-                  {s === 'all' ? `الكل (${merchants.length})` : APPROVAL_STATUS_LABELS[s]}
-                </button>
-              ))}
-            </div>
-            <div className="relative w-full md:w-72">
-              <Search className="w-4 h-4 text-[#3346D3] absolute right-3 top-1/2 -translate-y-1/2" />
-              <input value={merSearch} onChange={(e) => setMerSearch(e.target.value)} placeholder="بحث باسم المتجر أو المالك..." className={`${inputCls} pr-9`} />
-            </div>
-          </div>
-
-          <div className="ds-card overflow-x-auto">
-            <table className="w-full text-sm text-right">
-              <thead className="ds-table-head text-xs">
-                <tr>
-                  <th className="py-3.5 px-4 font-semibold">النشاط التجاري</th>
-                  <th className="py-3.5 px-4 font-semibold">المسؤول / الهاتف</th>
-                  <th className="py-3.5 px-4 font-semibold">نسبة المنصة</th>
-                  <th className="py-3.5 px-4 font-semibold">المنتجات / الطلبات</th>
-                  <th className="py-3.5 px-4 font-semibold">الحالة</th>
-                  <th className="py-3.5 px-4 font-semibold">إجراءات</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#F1F3FA]">
-                {filteredMerchants.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="py-10 text-center text-[#7B849A] text-xs">
-                      لا يوجد تجار مطابقون.
-                    </td>
-                  </tr>
-                ) : (
-                  merPager.pagedItems.map((mer) => {
-                    const pCount = products.filter((p) => p.merchantId === mer.id).length;
-                    const oCount = orders.filter((o) => o.merchantId === mer.id).length;
-                    return (
-                      <tr key={mer.id} className="hover:bg-[#FAFBFD]">
-                        <td className="py-3.5 px-4">
-                          <p className="font-medium text-[#26324B]">{mer.businessName}</p>
-                          <p className="text-xs text-[#7B849A]">{mer.activityType} · {mer.governorate}</p>
-                        </td>
-                        <td className="py-3.5 px-4 text-xs text-[#55607A]">
-                          <p>{mer.ownerName}</p>
-                          <p className="font-mono-num tabular-nums text-[#7B849A]" dir="ltr">{mer.phone}</p>
-                        </td>
-                        <td className="py-3.5 px-4 font-mono-num tabular-nums font-semibold text-[#3346D3]">
-                          {mer.platformFeePercent ?? platformConfig.defaultPlatformFeePercent}%
-                        </td>
-                        <td className="py-3.5 px-4 text-xs font-mono-num tabular-nums text-[#55607A]">
-                          {pCount} منتج / {oCount} طلب
-                        </td>
-                        <td className="py-3.5 px-4">
-                          <ApprovalStatusLabel status={mer.status} />
-                        </td>
-                        <td className="py-3.5 px-4">
-                          <div className="flex items-center gap-2.5 flex-wrap">
-                            <button
-                              type="button"
-                              onClick={() => setSelectedMerchant(mer)}
-                              className="p-1.5 text-[#55607A] hover:text-[#3346D3] cursor-pointer"
-                              title="تفاصيل التاجر"
-                            >
-                              <Eye className="w-4 h-4" />
-                            </button>
-                            {mer.status !== 'approved' && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setMerFeePercent(String(mer.platformFeePercent ?? platformConfig.defaultPlatformFeePercent));
-                                  setMerReason('');
-                                  setMerActionModal({ merchant: mer, status: 'approved' });
-                                }}
-                                className="text-xs font-semibold text-[#16A36A] hover:underline cursor-pointer"
-                              >
-                                اعتماد
-                              </button>
-                            )}
-                            {mer.status === 'pending' && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setMerReason('');
-                                  setMerActionModal({ merchant: mer, status: 'rejected' });
-                                }}
-                                className="text-xs font-semibold text-[#E5484D] hover:underline cursor-pointer"
-                              >
-                                رفض
-                              </button>
-                            )}
-                            {mer.status === 'approved' && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setMerReason('');
-                                  setMerActionModal({ merchant: mer, status: 'suspended' });
-                                }}
-                                className="text-xs font-semibold text-[#B45309] hover:underline cursor-pointer"
-                              >
-                                إيقاف
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-            <PaginationBar
-              page={merPager.page}
-              totalPages={merPager.totalPages}
-              totalItems={merPager.totalItems}
-              pageSize={merPager.pageSize}
-              onPageChange={merPager.setPage}
-            />
-          </div>
-        </div>
+        <AdminMerchantsSection
+          merchants={merchants}
+          products={products}
+          orders={orders}
+          defaultPlatformFeePercent={platformConfig.defaultPlatformFeePercent}
+          adminUid={user.uid}
+          adminEmail={user.email || ''}
+          search={merSearch}
+          onSearchChange={setMerSearch}
+          onSwitchToApiSuppliers={() => setActiveTab('suppliers')}
+          showToast={showToast}
+        />
       )}
 
       {/* 4. PRODUCTS */}
@@ -1530,69 +1412,6 @@ export function AdminDashboardPage() {
                 إلغاء
               </button>
               <button type="button" disabled={busy} onClick={handleConfirmAffiliateAction} className="px-4 py-2 text-xs ds-btn-primary cursor-pointer">
-                {busy ? 'جارٍ الحفظ...' : 'تأكيد'}
-              </button>
-            </div>
-          </div>
-        </ModalShell>
-      )}
-
-      {selectedMerchant && (
-        <ModalShell title={`ملف التاجر: ${selectedMerchant.businessName}`} onClose={() => setSelectedMerchant(null)}>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-            <div className="p-3 rounded-xl bg-[#F7F8FF] border border-[#E7EAF3]">
-              <p className="text-[#7B849A]">المسؤول</p>
-              <p className="text-[#26324B] font-medium mt-1">{selectedMerchant.ownerName}</p>
-            </div>
-            <div className="p-3 rounded-xl bg-[#F7F8FF] border border-[#E7EAF3]">
-              <p className="text-[#7B849A]">الهاتف</p>
-              <p className="text-[#26324B] font-mono-num font-medium mt-1" dir="ltr">{selectedMerchant.phone}</p>
-            </div>
-            <div className="p-3 rounded-xl bg-[#F7F8FF] border border-[#E7EAF3] col-span-full">
-              <p className="text-[#7B849A]">العنوان</p>
-              <p className="text-[#26324B] font-medium mt-1">{selectedMerchant.governorate} — {selectedMerchant.address}</p>
-            </div>
-            <div className="p-3 rounded-xl bg-[#F7F8FF] border border-[#E7EAF3]">
-              <p className="text-[#7B849A]">السجل التجاري</p>
-              <p className="text-[#26324B] font-mono-num mt-1">{selectedMerchant.commercialReg || '—'}</p>
-            </div>
-            <div className="p-3 rounded-xl bg-[#F7F8FF] border border-[#E7EAF3]">
-              <p className="text-[#7B849A]">البطاقة الضريبية</p>
-              <p className="text-[#26324B] font-mono-num mt-1">{selectedMerchant.taxId || '—'}</p>
-            </div>
-            <div className="p-3 rounded-xl bg-[#F7F8FF] border border-[#E7EAF3] col-span-full">
-              <p className="text-[#7B849A]">بيانات التحصيل</p>
-              <p className="text-[#26324B] font-medium mt-1">
-                {selectedMerchant.payoutMethod ? PAYOUT_METHOD_LABELS[selectedMerchant.payoutMethod] : '—'} · {selectedMerchant.payoutDetails || '—'}
-              </p>
-            </div>
-          </div>
-        </ModalShell>
-      )}
-
-      {merActionModal && (
-        <ModalShell
-          title={`تحديث حالة التاجر: ${merActionModal.merchant.businessName}`}
-          onClose={() => setMerActionModal(null)}
-        >
-          <div className="space-y-4">
-            {merActionModal.status === 'approved' && (
-              <label className="block space-y-1.5 text-sm">
-                <span className="text-[#26324B] font-medium">نسبة عمولة المنصة الافتراضية لهذا التاجر (%)</span>
-                <input type="number" min={0} max={50} step={0.5} value={merFeePercent} onChange={(e) => setMerFeePercent(e.target.value)} className={inputCls} />
-              </label>
-            )}
-            {merActionModal.status === 'rejected' && (
-              <label className="block space-y-1.5 text-sm">
-                <span className="text-[#26324B] font-medium">سبب الرفض</span>
-                <textarea rows={3} value={merReason} onChange={(e) => setMerReason(e.target.value)} className={inputCls} />
-              </label>
-            )}
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setMerActionModal(null)} className="px-4 py-2 text-xs ds-btn-secondary cursor-pointer">
-                إلغاء
-              </button>
-              <button type="button" disabled={busy} onClick={handleConfirmMerchantAction} className="px-4 py-2 text-xs ds-btn-primary cursor-pointer">
                 {busy ? 'جارٍ الحفظ...' : 'تأكيد'}
               </button>
             </div>

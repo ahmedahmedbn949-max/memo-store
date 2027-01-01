@@ -246,6 +246,174 @@ export async function adminUpdateMerchantStatus(params: {
   }
 }
 
+function buildValidMerchantId(): string {
+  const rand = Math.random().toString(36).slice(2, 10);
+  return `mer-${Date.now().toString(36)}-${rand}`.replace(/[^a-zA-Z0-9_-]/g, '');
+}
+
+export async function adminCreateMerchant(params: {
+  ownerUid?: string;
+  businessName: string;
+  activityType: string;
+  ownerName: string;
+  phone: string;
+  email: string;
+  governorate: string;
+  address: string;
+  commercialReg?: string;
+  taxId?: string;
+  payoutMethod?: PayoutMethod;
+  payoutDetails?: string;
+  platformFeePercent?: number;
+  status: ApprovalStatus;
+  rejectionReason?: string;
+  adminUid: string;
+  adminEmail: string;
+}): Promise<string> {
+  const merchantId = buildValidMerchantId();
+  const cleanOwnerUid = (params.ownerUid || '').trim();
+  const safeOwnerUid = /^[a-zA-Z0-9_-]{1,128}$/.test(cleanOwnerUid) ? cleanOwnerUid : merchantId;
+
+  const payload: Record<string, unknown> = {
+    id: merchantId,
+    ownerUid: safeOwnerUid,
+    businessName: clamp(params.businessName, 120),
+    activityType: clamp(params.activityType, 80),
+    ownerName: clamp(params.ownerName, 100),
+    phone: clamp(params.phone, 25),
+    email: clamp(params.email, 160),
+    governorate: clamp(params.governorate, 60),
+    address: clamp(params.address, 300),
+    status: params.status,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  if (params.commercialReg?.trim()) payload.commercialReg = clamp(params.commercialReg, 80);
+  if (params.taxId?.trim()) payload.taxId = clamp(params.taxId, 80);
+  if (params.payoutMethod) payload.payoutMethod = params.payoutMethod;
+  if (params.payoutDetails?.trim()) payload.payoutDetails = clamp(params.payoutDetails, 240);
+  if (typeof params.platformFeePercent === 'number' && Number.isFinite(params.platformFeePercent)) {
+    payload.platformFeePercent = Math.min(50, Math.max(0, roundMoney(params.platformFeePercent)));
+  }
+  if (params.rejectionReason?.trim()) payload.rejectionReason = clamp(params.rejectionReason, 400);
+
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'merchants', merchantId), payload);
+  appendAuditLog(
+    batch,
+    params.adminUid,
+    params.adminEmail,
+    'admin',
+    'merchant_create',
+    'merchant',
+    merchantId,
+    `إضافة مورد جديد: ${clamp(params.businessName, 120)}`
+  );
+
+  try {
+    await batch.commit();
+    return merchantId;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `merchants/${merchantId}`);
+  }
+}
+
+export async function adminUpdateMerchantDetails(params: {
+  merchant: Merchant;
+  businessName: string;
+  activityType: string;
+  ownerName: string;
+  phone: string;
+  email: string;
+  governorate: string;
+  address: string;
+  commercialReg?: string;
+  taxId?: string;
+  payoutMethod?: PayoutMethod;
+  payoutDetails?: string;
+  platformFeePercent?: number;
+  status: ApprovalStatus;
+  rejectionReason?: string;
+  adminUid: string;
+  adminEmail: string;
+}): Promise<void> {
+  const payload: Record<string, unknown> = {
+    businessName: clamp(params.businessName, 120),
+    activityType: clamp(params.activityType, 80),
+    ownerName: clamp(params.ownerName, 100),
+    phone: clamp(params.phone, 25),
+    email: clamp(params.email, 160),
+    governorate: clamp(params.governorate, 60),
+    address: clamp(params.address, 300),
+    status: params.status,
+    updatedAt: serverTimestamp(),
+  };
+
+  if (params.commercialReg !== undefined) {
+    payload.commercialReg = clamp(params.commercialReg, 80);
+  }
+  if (params.taxId !== undefined) {
+    payload.taxId = clamp(params.taxId, 80);
+  }
+  if (params.payoutMethod) {
+    payload.payoutMethod = params.payoutMethod;
+  }
+  if (params.payoutDetails !== undefined) {
+    payload.payoutDetails = clamp(params.payoutDetails, 240);
+  }
+  if (typeof params.platformFeePercent === 'number' && Number.isFinite(params.platformFeePercent)) {
+    payload.platformFeePercent = Math.min(50, Math.max(0, roundMoney(params.platformFeePercent)));
+  }
+  if (params.rejectionReason !== undefined) {
+    payload.rejectionReason = clamp(params.rejectionReason, 400);
+  }
+
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'merchants', params.merchant.id), payload);
+  appendAuditLog(
+    batch,
+    params.adminUid,
+    params.adminEmail,
+    'admin',
+    'merchant_update',
+    'merchant',
+    params.merchant.id,
+    `تعديل بيانات المورد: ${clamp(params.businessName, 120)}`
+  );
+
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `merchants/${params.merchant.id}`);
+  }
+}
+
+export async function adminDeleteMerchant(params: {
+  merchant: Merchant;
+  adminUid: string;
+  adminEmail: string;
+}): Promise<void> {
+  const batch = writeBatch(db);
+  batch.delete(doc(db, 'merchants', params.merchant.id));
+  appendAuditLog(
+    batch,
+    params.adminUid,
+    params.adminEmail,
+    'admin',
+    'merchant_delete',
+    'merchant',
+    params.merchant.id,
+    `حذف سجل المورد: ${params.merchant.businessName}`
+  );
+
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `merchants/${params.merchant.id}`);
+  }
+}
+
 export async function adminUpdateAffiliateStatus(params: {
   affiliate: Affiliate;
   status: ApprovalStatus;

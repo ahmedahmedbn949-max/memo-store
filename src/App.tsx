@@ -18,10 +18,11 @@ function AppRouter() {
   const basePath = currentPath.split('?')[0].replace(/\/+$/, '') || '/';
 
   // Role dashboards and Memo AI render with their own dedicated RTL sidebar layout
-  if (basePath === '/admin' || basePath === '/merchant' || basePath === '/affiliate' || basePath === '/memo-ai') {
+  const isAdminRoute = basePath === '/admin' || basePath.startsWith('/admin/');
+  if (isAdminRoute || basePath === '/merchant' || basePath === '/affiliate' || basePath === '/memo-ai') {
     return (
       <>
-        {basePath === '/admin' ? (
+        {isAdminRoute ? (
           <AdminDashboardPage />
         ) : basePath === '/merchant' ? (
           <MerchantDashboardPage />
