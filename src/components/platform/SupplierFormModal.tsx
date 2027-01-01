@@ -42,6 +42,9 @@ export function SupplierFormModal({
 
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+  const [contactName, setContactName] = useState('');
+  const [contactPhone, setContactPhone] = useState('');
+  const [contactEmail, setContactEmail] = useState('');
   const [websiteUrl, setWebsiteUrl] = useState('');
   const [logoUrl, setLogoUrl] = useState('');
   const [supplierType, setSupplierType] = useState<SupplierType>('taager');
@@ -79,6 +82,9 @@ export function SupplierFormModal({
       const meta = DEFAULT_ADAPTER_META[supplier.adapterKey];
       setName(supplier.name);
       setDescription(supplier.description || '');
+      setContactName(supplier.contactName || '');
+      setContactPhone(supplier.contactPhone || '');
+      setContactEmail(supplier.contactEmail || '');
       setWebsiteUrl(supplier.websiteUrl || '');
       setLogoUrl(supplier.logoUrl || '');
       setSupplierType(supplier.supplierType);
@@ -98,6 +104,9 @@ export function SupplierFormModal({
     } else {
       setName('');
       setDescription('');
+      setContactName('');
+      setContactPhone('');
+      setContactEmail('');
       setWebsiteUrl('');
       setLogoUrl('');
       setSupplierType('taager');
@@ -178,6 +187,9 @@ export function SupplierFormModal({
         supplierId: supplier?.id,
         name: name.trim(),
         description: description.trim(),
+        contactName: contactName.trim(),
+        contactPhone: contactPhone.trim(),
+        contactEmail: contactEmail.trim(),
         websiteUrl: websiteUrl.trim(),
         logoUrl: logoUrl.trim(),
         supplierType,
@@ -254,6 +266,41 @@ export function SupplierFormModal({
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="مجال المنتجات، سياسة الشحن أو التجهيز، وملاحظات داخلية للإدارة..."
+                className={inputCls}
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#26324B] mb-1.5">مسؤول التواصل</label>
+              <input
+                type="text"
+                value={contactName}
+                onChange={(e) => setContactName(e.target.value)}
+                placeholder="اسم الشخص المسؤول لدى المورد"
+                className={inputCls}
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#26324B] mb-1.5">رقم هاتف التواصل</label>
+              <input
+                type="tel"
+                dir="ltr"
+                value={contactPhone}
+                onChange={(e) => setContactPhone(e.target.value)}
+                placeholder="01012345678"
+                className={inputCls}
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-bold text-[#26324B] mb-1.5">البريد الإلكتروني للتواصل</label>
+              <input
+                type="email"
+                dir="ltr"
+                value={contactEmail}
+                onChange={(e) => setContactEmail(e.target.value)}
+                placeholder="partners@supplier.com"
                 className={inputCls}
               />
             </div>

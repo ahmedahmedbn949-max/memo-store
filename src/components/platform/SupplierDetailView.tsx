@@ -433,6 +433,20 @@ export function SupplierDetailView({
                   <dt className="text-[#7B849A]">نوع المهايئ</dt>
                   <dd className="font-bold text-[#20254A] mt-0.5">{DEFAULT_ADAPTER_META[supplier.adapterKey].labelAr}</dd>
                 </div>
+                {(supplier.contactName || supplier.contactPhone || supplier.contactEmail) && (
+                  <div className="p-3 rounded-xl bg-[#F7F8FF] col-span-2 space-y-1">
+                    <dt className="text-[#7B849A]">بيانات الاتصال بالمورد</dt>
+                    <dd className="font-semibold text-[#20254A] flex flex-wrap items-center gap-x-4 gap-y-1">
+                      {supplier.contactName && <span>{supplier.contactName}</span>}
+                      {supplier.contactPhone && (
+                        <span className="font-mono-num" dir="ltr">{supplier.contactPhone}</span>
+                      )}
+                      {supplier.contactEmail && (
+                        <span className="font-mono-num text-[#3346D3]" dir="ltr">{supplier.contactEmail}</span>
+                      )}
+                    </dd>
+                  </div>
+                )}
               </dl>
             </div>
 

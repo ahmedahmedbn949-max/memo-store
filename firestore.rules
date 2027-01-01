@@ -719,7 +719,8 @@ service cloud.firestore {
           'productsCount', 'ordersCount', 'createdByUid', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'id', 'name', 'description', 'websiteUrl', 'logoUrl',
+          'id', 'name', 'description', 'contactName', 'contactPhone', 'contactEmail',
+          'websiteUrl', 'logoUrl',
           'supplierType', 'adapterKey', 'status', 'connectionStatus',
           'connectionMessage', 'syncMethod', 'defaultMarginPercent',
           'apiBaseUrl', 'productsCount', 'ordersCount', 'lastSyncedAt',
@@ -728,6 +729,9 @@ service cloud.firestore {
         && isValidId(data.id)
         && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
         && (!('description' in data) || (data.description is string && data.description.size() <= 1000))
+        && (!('contactName' in data) || (data.contactName is string && data.contactName.size() <= 100))
+        && (!('contactPhone' in data) || (data.contactPhone is string && data.contactPhone.size() <= 25))
+        && (!('contactEmail' in data) || (data.contactEmail is string && data.contactEmail.size() <= 160))
         && (!('websiteUrl' in data) || (data.websiteUrl is string && data.websiteUrl.size() <= 400))
         && (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 500))
         && data.supplierType in ['taager', 'rest_api', 'custom_webhook', 'manual_catalog', 'other']

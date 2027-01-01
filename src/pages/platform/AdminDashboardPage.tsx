@@ -115,8 +115,8 @@ const VALID_ADMIN_TABS: AdminTab[] = [
 function resolveAdminTabFromPath(path: string): AdminTab {
   const [rawBase, rawQuery = ''] = path.split('?');
   const base = rawBase.replace(/\/+$/, '') || '/admin';
-  if (base === '/admin/suppliers' || base === '/admin/merchants') return 'merchants';
-  if (base === '/admin/suppliers-api') return 'suppliers';
+  if (base === '/admin/merchants') return 'merchants';
+  if (base === '/admin/suppliers' || base === '/admin/suppliers-api') return 'suppliers';
   const params = new URLSearchParams(rawQuery);
   const tabParam = params.get('tab') as AdminTab | null;
   if (tabParam && VALID_ADMIN_TABS.includes(tabParam)) return tabParam;
@@ -124,8 +124,8 @@ function resolveAdminTabFromPath(path: string): AdminTab {
 }
 
 function getAdminRouteForTab(tab: AdminTab): string {
-  if (tab === 'merchants') return '/admin/suppliers';
-  if (tab === 'suppliers') return '/admin/suppliers-api';
+  if (tab === 'merchants') return '/admin/merchants';
+  if (tab === 'suppliers') return '/admin/suppliers';
   if (tab === 'overview') return '/admin';
   return `/admin?tab=${tab}`;
 }
@@ -365,8 +365,8 @@ export function AdminDashboardPage() {
   const navItems: DashboardNavItem[] = [
     { key: 'overview', label: 'نظرة عامة', icon: LayoutDashboard },
     { key: 'affiliates', label: 'المسوقون', icon: Users, badgeCount: overview.pendingAffiliates },
-    { key: 'merchants', label: 'إدارة الموردين', icon: Store, badgeCount: overview.pendingMerchants },
-    { key: 'suppliers', label: 'موردو API (خارجي)', icon: Truck },
+    { key: 'merchants', label: 'التجار والمصانع', icon: Store, badgeCount: overview.pendingMerchants },
+    { key: 'suppliers', label: 'إدارة الموردين', icon: Truck },
     { key: 'products', label: 'المنتجات والمراجعة', icon: Package, badgeCount: overview.pendingProducts },
     { key: 'orders', label: 'الطلبات والشحن', icon: ClipboardList, badgeCount: overview.newOrders },
     { key: 'finance', label: 'المالية والسحوبات', icon: Wallet, badgeCount: overview.pendingWithdrawals },

@@ -287,9 +287,9 @@ export function AdminMerchantsSection({
       {/* Header & primary action */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">
-          <h2 className="text-xl sm:text-2xl font-extrabold text-[#20254A]">إدارة الموردين</h2>
+          <h2 className="text-xl sm:text-2xl font-extrabold text-[#20254A]">التجار والمصانع</h2>
           <p className="text-xs sm:text-sm text-[#7B849A]">
-            مراجعة طلبات الموردين والتجار والمصانع، إدارة الحالات، عرض المنتجات، ومتابعة المبيعات مباشرة من قاعدة البيانات.
+            مراجعة طلبات التجار والمصانع المسجلين، إدارة الحالات، عرض المنتجات، ومتابعة المبيعات مباشرة من قاعدة البيانات.
           </p>
         </div>
         <div className="flex items-center gap-2.5 flex-wrap shrink-0">
@@ -299,7 +299,7 @@ export function AdminMerchantsSection({
               onClick={onSwitchToApiSuppliers}
               className="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs ds-btn-secondary cursor-pointer"
             >
-              <span>موردو API (خارجي)</span>
+              <span>إدارة الموردين</span>
             </button>
           )}
           <button
@@ -311,7 +311,7 @@ export function AdminMerchantsSection({
             className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs ds-btn-primary cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            <span>إضافة مورد جديد</span>
+            <span>إضافة تاجر جديد</span>
           </button>
         </div>
       </div>

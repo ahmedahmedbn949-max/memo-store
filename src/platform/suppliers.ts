@@ -33,6 +33,9 @@ export interface SupplierRecord {
   id: string;
   name: string;
   description?: string;
+  contactName?: string;
+  contactPhone?: string;
+  contactEmail?: string;
   websiteUrl?: string;
   logoUrl?: string;
   supplierType: SupplierType;
@@ -336,6 +339,9 @@ export interface SaveSupplierInput {
   supplierId?: string;
   name: string;
   description?: string;
+  contactName?: string;
+  contactPhone?: string;
+  contactEmail?: string;
   websiteUrl?: string;
   logoUrl?: string;
   supplierType: SupplierType;
@@ -371,6 +377,9 @@ export async function saveSupplierWithIntegration(input: SaveSupplierInput): Pro
     id: supplierId,
     name: clamp(input.name, 120),
     description: clamp(input.description, 1000),
+    contactName: clamp(input.contactName, 100),
+    contactPhone: clamp(input.contactPhone, 25),
+    contactEmail: clamp(input.contactEmail, 160),
     websiteUrl: sanitizeHttpsUrl(input.websiteUrl, 400),
     logoUrl: sanitizeHttpsUrl(input.logoUrl, 500),
     supplierType: input.supplierType,
