@@ -10,7 +10,13 @@ import {
   type Auth,
   type PopupRedirectResolver,
 } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import {
+  doc,
+  getDocFromServer,
+  getFirestore,
+  initializeFirestore,
+  type Firestore,
+} from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import firebaseConfig from '../firebase-applet-config.json';
 
@@ -87,7 +93,28 @@ function createSafePopupRedirectResolver(): PopupRedirectResolver {
 }
 
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+const isBrowser = typeof window !== 'undefined';
+
+let dbInstance: Firestore;
+try {
+  // Force long-polling in browsers to avoid WebChannel streaming hangs behind
+  // proxies, VPNs, mobile networks, or sandboxed preview iframes that trigger
+  // the 10-second "Could not reach Cloud Firestore backend" offline timeout.
+  dbInstance = isBrowser
+    ? initializeFirestore(
+        app,
+        {
+          experimentalForceLongPolling: true,
+          experimentalLongPollingOptions: { timeoutSeconds: 20 },
+        },
+        firebaseConfig.firestoreDatabaseId
+      )
+    : getFirestore(app, firebaseConfig.firestoreDatabaseId);
+} catch {
+  dbInstance = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+}
+
+export const db = dbInstance;
 
 let authInstance: Auth;
 try {
@@ -197,14 +224,56 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
-async function testConnection() {
+async function testConnection(attempt = 1) {
+  if (typeof window === 'undefined') return;
+
+  if (!firebaseConfig.projectId || !firebaseConfig.apiKey || !firebaseConfig.firestoreDatabaseId) {
+    console.error('Please check your Firebase configuration: missing projectId, apiKey, or firestoreDatabaseId.');
+    return;
+  }
+
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return;
+  }
+
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+    const message = error instanceof Error ? error.message : String(error);
+    const code =
+      typeof error === 'object' && error !== null && 'code' in error
+        ? String((error as { code?: unknown }).code || '')
+        : '';
+    const isOfflineOrUnavailable =
+      message.toLowerCase().includes('the client is offline') ||
+      code === 'unavailable';
+
+    if (isOfflineOrUnavailable && attempt < 2) {
+      window.setTimeout(() => {
+        void testConnection(attempt + 1);
+      }, 2500);
+      return;
+    }
+
+    if (isOfflineOrUnavailable) {
+      console.warn(
+        `Firestore connection probe timed out (${firebaseConfig.projectId}/${firebaseConfig.firestoreDatabaseId}). Retrying automatically when network stabilizes.`
+      );
+      return;
+    }
+
+    const isConfigError =
+      code === 'invalid-argument' ||
+      code === 'not-found' ||
+      message.toLowerCase().includes('api key not valid');
+    if (isConfigError) {
+      console.error('Please check your Firebase configuration.', { code, message });
     }
   }
 }
 
-testConnection();
+if (typeof window !== 'undefined') {
+  window.setTimeout(() => {
+    void testConnection();
+  }, 150);
+}
