@@ -54,7 +54,7 @@
     },
     {
       "source": "/api/(.*)",
-      "destination": "/api/index"
+      "destination": "/api/index.mjs"
     },
     {
       "source": "/(.*)",

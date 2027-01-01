@@ -1,4 +1,6 @@
 import express from 'express';
+import { getApps } from 'firebase-admin/app';
+import { FIREBASE_PROJECT_ID } from './firebaseConfig.ts';
 import { memoAiRouter } from './memoAiRouter.ts';
 import { paymobRouter } from './paymobRouter.ts';
 import { suppliersRouter } from './suppliers/suppliersRouter.ts';
@@ -78,8 +80,12 @@ export function createApiApp() {
   });
 
   app.get('/api/health', (_req, res) => {
-    res.json({
-      ok: true,
+    const firebaseAdminInitialized = getApps().length > 0;
+    res.status(firebaseAdminInitialized ? 200 : 500).json({
+      ok: firebaseAdminInitialized,
+      runtime: process.version,
+      firebaseAdminInitialized,
+      firebaseProjectId: FIREBASE_PROJECT_ID,
       geminiConfigured: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY'),
     });
   });
