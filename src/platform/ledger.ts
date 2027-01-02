@@ -31,6 +31,225 @@ export function calculatePricingBreakdown(
   };
 }
 
+export function calculatePlatformFeeAmount(
+  salePrice: number,
+  feeType: 'fixed' | 'percent',
+  feeValue: number
+): number {
+  const price = Math.max(0, roundMoney(salePrice));
+  const val = Math.max(0, roundMoney(feeValue));
+  if (feeType === 'percent') {
+    const pct = Math.min(100, val);
+    return roundMoney((price * pct) / 100);
+  }
+  return val;
+}
+
+export interface AffiliatePricingSnapshot {
+  basePrice: number;
+  minSalePrice: number;
+  suggestedCommission: number;
+  suggestedSalePrice: number;
+  maxCommission: number | null;
+  platformFee: number;
+  platformFeeType: 'fixed' | 'percent';
+  platformFeeValue: number;
+  merchantNet: number;
+  allowCustomPrice: boolean;
+  effectiveSalePrice: number;
+  expectedProfit: number;
+  rawProfitBeforeCap: number;
+  isCappedByMax: boolean;
+  customPriceApplied: boolean;
+  isCustomPriceValid: boolean;
+  validationError: string | null;
+  isLegacyMinDerived: boolean;
+}
+
+export function resolveProductPricing(
+  product: Pick<
+    MvProduct,
+    | 'basePrice'
+    | 'salePrice'
+    | 'suggestedCommission'
+    | 'affiliateCommission'
+    | 'platformFee'
+    | 'merchantNet'
+    | 'minSalePrice'
+    | 'maxCommission'
+    | 'platformFeeType'
+    | 'platformFeeValue'
+    | 'allowAffiliateCustomPrice'
+  >,
+  customSalePrice?: number | null
+): AffiliatePricingSnapshot {
+  const basePrice = Math.max(0, roundMoney(product.basePrice || 0));
+  const platformFee = Math.max(0, roundMoney(product.platformFee || 0));
+  const platformFeeType: 'fixed' | 'percent' = product.platformFeeType === 'percent' ? 'percent' : 'fixed';
+  const platformFeeValue =
+    typeof product.platformFeeValue === 'number' && Number.isFinite(product.platformFeeValue) && product.platformFeeValue >= 0
+      ? roundMoney(product.platformFeeValue)
+      : platformFee;
+  const merchantNet = Math.max(0, roundMoney(product.merchantNet || 0));
+  const standardSalePrice = Math.max(0, roundMoney(product.salePrice || 0));
+  const maxCommission =
+    typeof product.maxCommission === 'number' && Number.isFinite(product.maxCommission) && product.maxCommission > 0
+      ? roundMoney(product.maxCommission)
+      : null;
+  const allowCustomPrice = product.allowAffiliateCustomPrice !== false;
+
+  const hasExplicitMin =
+    typeof product.minSalePrice === 'number' && Number.isFinite(product.minSalePrice) && product.minSalePrice > 0;
+
+  let minSalePrice: number;
+  let suggestedCommission: number;
+  if (hasExplicitMin) {
+    minSalePrice = roundMoney(product.minSalePrice!);
+    suggestedCommission = Math.max(
+      0,
+      roundMoney(
+        typeof product.suggestedCommission === 'number' && product.suggestedCommission > 0
+          ? product.suggestedCommission
+          : product.affiliateCommission || 0
+      )
+    );
+  } else {
+    suggestedCommission = Math.max(
+      0,
+      roundMoney(product.affiliateCommission ?? product.suggestedCommission ?? 0)
+    );
+    minSalePrice = roundMoney(Math.max(0, standardSalePrice - suggestedCommission));
+  }
+
+  // Always enforce: suggestedSalePrice = minSalePrice + suggestedCommission
+  const suggestedSalePrice = roundMoney(minSalePrice + suggestedCommission);
+  const standardProfitRaw = Math.max(0, roundMoney(product.affiliateCommission ?? suggestedCommission));
+
+  const hasCustomInput =
+    customSalePrice !== null && customSalePrice !== undefined && Number.isFinite(Number(customSalePrice));
+
+  if (hasCustomInput) {
+    const candidate = roundMoney(Number(customSalePrice));
+    const differsFromStandard = Math.abs(candidate - standardSalePrice) > 0.009;
+
+    if (!allowCustomPrice && differsFromStandard) {
+      const capped = maxCommission !== null && standardProfitRaw > maxCommission;
+      return {
+        basePrice,
+        minSalePrice,
+        suggestedCommission,
+        suggestedSalePrice,
+        maxCommission,
+        platformFee,
+        platformFeeType,
+        platformFeeValue,
+        merchantNet,
+        allowCustomPrice,
+        effectiveSalePrice: standardSalePrice,
+        expectedProfit: capped ? maxCommission! : standardProfitRaw,
+        rawProfitBeforeCap: standardProfitRaw,
+        isCappedByMax: capped,
+        customPriceApplied: false,
+        isCustomPriceValid: false,
+        validationError: 'تحديد سعر بيع مخصص غير متاح لهذا المنتج حسب إعدادات الإدارة.',
+        isLegacyMinDerived: !hasExplicitMin,
+      };
+    }
+
+    if (candidate < minSalePrice) {
+      return {
+        basePrice,
+        minSalePrice,
+        suggestedCommission,
+        suggestedSalePrice,
+        maxCommission,
+        platformFee,
+        platformFeeType,
+        platformFeeValue,
+        merchantNet,
+        allowCustomPrice,
+        effectiveSalePrice: candidate,
+        expectedProfit: 0,
+        rawProfitBeforeCap: 0,
+        isCappedByMax: false,
+        customPriceApplied: differsFromStandard,
+        isCustomPriceValid: false,
+        validationError: `لا يمكن النزول عن أقل سعر بيع مسموح به (${minSalePrice.toLocaleString('en-US')} ج.م).`,
+        isLegacyMinDerived: !hasExplicitMin,
+      };
+    }
+
+    if (!differsFromStandard) {
+      const capped = maxCommission !== null && standardProfitRaw > maxCommission;
+      return {
+        basePrice,
+        minSalePrice,
+        suggestedCommission,
+        suggestedSalePrice,
+        maxCommission,
+        platformFee,
+        platformFeeType,
+        platformFeeValue,
+        merchantNet,
+        allowCustomPrice,
+        effectiveSalePrice: standardSalePrice,
+        expectedProfit: capped ? maxCommission! : standardProfitRaw,
+        rawProfitBeforeCap: standardProfitRaw,
+        isCappedByMax: capped,
+        customPriceApplied: false,
+        isCustomPriceValid: true,
+        validationError: null,
+        isLegacyMinDerived: !hasExplicitMin,
+      };
+    }
+
+    const rawProfit = Math.max(0, roundMoney(candidate - merchantNet - platformFee));
+    const capped = maxCommission !== null && rawProfit > maxCommission;
+    return {
+      basePrice,
+      minSalePrice,
+      suggestedCommission,
+      suggestedSalePrice,
+      maxCommission,
+      platformFee,
+      platformFeeType,
+      platformFeeValue,
+      merchantNet,
+      allowCustomPrice,
+      effectiveSalePrice: candidate,
+      expectedProfit: capped ? maxCommission! : rawProfit,
+      rawProfitBeforeCap: rawProfit,
+      isCappedByMax: capped,
+      customPriceApplied: true,
+      isCustomPriceValid: true,
+      validationError: null,
+      isLegacyMinDerived: !hasExplicitMin,
+    };
+  }
+
+  const capped = maxCommission !== null && standardProfitRaw > maxCommission;
+  return {
+    basePrice,
+    minSalePrice,
+    suggestedCommission,
+    suggestedSalePrice,
+    maxCommission,
+    platformFee,
+    platformFeeType,
+    platformFeeValue,
+    merchantNet,
+    allowCustomPrice,
+    effectiveSalePrice: standardSalePrice || suggestedSalePrice,
+    expectedProfit: capped ? maxCommission! : standardProfitRaw,
+    rawProfitBeforeCap: standardProfitRaw,
+    isCappedByMax: capped,
+    customPriceApplied: false,
+    isCustomPriceValid: true,
+    validationError: null,
+    isLegacyMinDerived: !hasExplicitMin,
+  };
+}
+
 export interface AffiliateLedgerSummary {
   pending: number;
   underReview: number;
@@ -200,3 +419,111 @@ export function deriveAdminOverview(params: {
     ),
   };
 }
+
+export interface SupplierFinanceLedger {
+  totalOrders: number;
+  deliveredOrders: number;
+  cancelledOrReturnedOrders: number;
+  grossSales: number;
+  deliveredSales: number;
+  supplierWholesaleCost: number;
+  deliveredSupplierCost: number;
+  affiliateCommissionsPending: number;
+  affiliateCommissionsDue: number;
+  affiliateCommissionsRejected: number;
+  platformProfitDelivered: number;
+  shippingCosts: number;
+  returnsAmount: number;
+  settledPaid: number;
+  remainingSupplierDue: number;
+}
+
+export function deriveSupplierFinanceLedger(params: {
+  supplierId: string;
+  orders: MvOrder[];
+  products: MvProduct[];
+  commissions: Commission[];
+  settlements: Settlement[];
+}): SupplierFinanceLedger {
+  const { supplierId, orders, products, commissions, settlements } = params;
+  const prodCostById = new Map<string, number>();
+  for (const p of products) {
+    if (p.supplierId === supplierId) prodCostById.set(p.id, roundMoney(p.basePrice || 0));
+  }
+
+  const getOrderSupplierCost = (o: MvOrder): number => {
+    if (typeof o.supplierCostSnapshot === 'number' && o.supplierCostSnapshot >= 0) {
+      return roundMoney(o.supplierCostSnapshot);
+    }
+    if (typeof o.supplierCostPerUnitSnapshot === 'number' && o.supplierCostPerUnitSnapshot >= 0) {
+      return roundMoney(o.supplierCostPerUnitSnapshot * (o.quantity || 1));
+    }
+    const unitBase = prodCostById.get(o.productId) ?? 0;
+    return roundMoney(unitBase * (o.quantity || 1));
+  };
+
+  const supplierOrders = orders.filter(
+    (o) => o.supplierId === supplierId || prodCostById.has(o.productId)
+  );
+  const orderIds = new Set(supplierOrders.map((o) => o.id));
+  const delivered = supplierOrders.filter((o) => o.status === 'Delivered');
+  const cancelledOrReturned = supplierOrders.filter(
+    (o) => o.status === 'Cancelled' || o.status === 'Returned'
+  );
+  const valid = supplierOrders.filter(
+    (o) => o.status !== 'Cancelled' && o.status !== 'Returned'
+  );
+
+  const grossSales = roundMoney(valid.reduce((s, o) => s + (o.subtotal || 0), 0));
+  const deliveredSales = roundMoney(delivered.reduce((s, o) => s + (o.subtotal || 0), 0));
+  const supplierWholesaleCost = roundMoney(valid.reduce((s, o) => s + getOrderSupplierCost(o), 0));
+  const deliveredSupplierCost = roundMoney(delivered.reduce((s, o) => s + getOrderSupplierCost(o), 0));
+  const shippingCosts = roundMoney(delivered.reduce((s, o) => s + (o.shippingCost || 0), 0));
+  const returnsAmount = roundMoney(cancelledOrReturned.reduce((s, o) => s + (o.totalAmount || 0), 0));
+
+  let affiliateCommissionsPending = 0;
+  let affiliateCommissionsDue = 0;
+  let affiliateCommissionsRejected = 0;
+  for (const c of commissions) {
+    if (!orderIds.has(c.orderId)) continue;
+    const amt = roundMoney(c.amount || 0);
+    if (c.status === 'pending' || c.status === 'under_review') affiliateCommissionsPending += amt;
+    else if (c.status === 'available' || c.status === 'withdrawn') affiliateCommissionsDue += amt;
+    else if (c.status === 'rejected') affiliateCommissionsRejected += amt;
+  }
+
+  const platformProfitDelivered = roundMoney(
+    delivered.reduce((s, o) => {
+      const fee = roundMoney(o.totalPlatformFee || 0);
+      const supCost = getOrderSupplierCost(o);
+      const computedSpread = roundMoney((o.subtotal || 0) - supCost - (o.totalAffiliateCommission || 0));
+      return s + Math.max(0, supCost > 0 ? computedSpread : fee);
+    }, 0)
+  );
+
+  const settledPaid = roundMoney(
+    settlements
+      .filter((s) => s.partyType === 'supplier' && s.partyId === supplierId && s.status === 'paid')
+      .reduce((sum, s) => sum + (s.netAmount || 0), 0)
+  );
+  const remainingSupplierDue = roundMoney(Math.max(0, deliveredSupplierCost - settledPaid));
+
+  return {
+    totalOrders: supplierOrders.length,
+    deliveredOrders: delivered.length,
+    cancelledOrReturnedOrders: cancelledOrReturned.length,
+    grossSales,
+    deliveredSales,
+    supplierWholesaleCost,
+    deliveredSupplierCost,
+    affiliateCommissionsPending: roundMoney(affiliateCommissionsPending),
+    affiliateCommissionsDue: roundMoney(affiliateCommissionsDue),
+    affiliateCommissionsRejected: roundMoney(affiliateCommissionsRejected),
+    platformProfitDelivered,
+    shippingCosts,
+    returnsAmount,
+    settledPaid,
+    remainingSupplierDue,
+  };
+}
+

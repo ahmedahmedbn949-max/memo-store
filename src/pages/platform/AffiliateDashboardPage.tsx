@@ -28,6 +28,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { AffiliatePerformanceCharts } from '../../components/platform/AffiliateCharts';
+import { AffiliatePricingPanel } from '../../components/platform/AffiliatePricingPanel';
 import { AffiliateReferralsSection, AffiliateSupportSection } from '../../components/platform/AffiliateSections';
 import { BrandLogoMark } from '../../components/platform/BrandLogo';
 import { DashboardLayout, KpiBlock } from '../../components/platform/DashboardLayout';
@@ -55,7 +56,14 @@ import {
   SHIPPING_MODE_LABELS,
   WITHDRAWAL_STATUS_LABELS,
 } from '../../platform/constants';
-import { deriveAffiliateLedger } from '../../platform/ledger';
+import {
+  AFFILIATE_CART_EVENT,
+  clearAffiliateCart,
+  getAffiliateCart,
+  removeFromAffiliateCart,
+  type AffiliateCartItem,
+} from '../../platform/affiliateCart';
+import { deriveAffiliateLedger, resolveProductPricing } from '../../platform/ledger';
 import {
   createAffiliateOrderAtomic,
   createOrGetAffiliateLink,
@@ -129,9 +137,12 @@ export function AffiliateDashboardPage() {
   const urlParams = new URLSearchParams(currentPath.split('?')[1] || '');
   const initialTab = normalizeInitialTab(urlParams.get('tab'));
   const initialProductId = urlParams.get('productId') || '';
+  const initialCustomPrice = urlParams.get('customPrice') || '';
 
   const [activeTab, setActiveTab] = useState<AffiliateTab>(initialTab);
   const [selectedProductId, setSelectedProductId] = useState(initialProductId);
+  const [customPriceInput, setCustomPriceInput] = useState(initialCustomPrice);
+  const [cartItems, setCartItems] = useState<AffiliateCartItem[]>(() => getAffiliateCart());
   const [productSearch, setProductSearch] = useState('');
   const [productCategory, setProductCategory] = useState('all');
   const [selectedMerchantFilter, setSelectedMerchantFilter] = useState('all');
@@ -158,6 +169,20 @@ export function AffiliateDashboardPage() {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cod');
   const [notes, setNotes] = useState('');
   const [submittingOrder, setSubmittingOrder] = useState(false);
+
+  useEffect(() => {
+    const syncCart = () => setCartItems(getAffiliateCart());
+    window.addEventListener(AFFILIATE_CART_EVENT, syncCart);
+    return () => window.removeEventListener(AFFILIATE_CART_EVENT, syncCart);
+  }, []);
+
+  useEffect(() => {
+    const qs = new URLSearchParams(currentPath.split('?')[1] || '');
+    const pid = qs.get('productId');
+    const cp = qs.get('customPrice');
+    if (pid) setSelectedProductId(pid);
+    if (cp !== null) setCustomPriceInput(cp);
+  }, [currentPath]);
 
   // Withdrawal form state
   const [wMethod, setWMethod] = useState<PayoutMethod>(affiliateProfile?.payoutMethod || 'mobile_wallet');
@@ -272,6 +297,12 @@ export function AffiliateDashboardPage() {
   }, [publicProducts]);
 
   const selectedProduct = publicProducts.find((p) => p.id === selectedProductId) || publicProducts[0] || null;
+  const orderPricing = useMemo(() => {
+    if (!selectedProduct) return null;
+    const raw = customPriceInput.trim();
+    const parsed = raw !== '' && Number.isFinite(Number(raw)) ? Number(raw) : null;
+    return resolveProductPricing(selectedProduct, parsed);
+  }, [selectedProduct, customPriceInput]);
   const extraCategories = useMemo(
     () => getExtraProductCategories(publicProducts.map((p) => p.category)),
     [publicProducts]
@@ -482,10 +513,15 @@ export function AffiliateDashboardPage() {
       showToast('لا يمكن تسجيل الطلبات قبل اعتماد حسابك كمسوق من الإدارة.', 'error');
       return;
     }
-    if (!selectedProduct) {
+    if (!selectedProduct || !orderPricing) {
       showToast('يرجى اختيار منتج معتمد', 'error');
       return;
     }
+    if (!orderPricing.isCustomPriceValid) {
+      showToast(orderPricing.validationError || 'سعر البيع المخصص غير صالح.', 'error');
+      return;
+    }
+    const customSalePrice = orderPricing.customPriceApplied ? orderPricing.effectiveSalePrice : null;
     setSubmittingOrder(true);
     try {
       const res = await createAffiliateOrderAtomic({
@@ -503,6 +539,7 @@ export function AffiliateDashboardPage() {
         address,
         paymentMethod,
         notes,
+        customSalePrice,
       });
       showToast(`تم تسجيل الطلب بنجاح برقم ${res.orderNumber}`, 'success');
       setCustomerName('');
@@ -512,6 +549,7 @@ export function AffiliateDashboardPage() {
       setAddress('');
       setNotes('');
       setOrderQty(1);
+      setCustomPriceInput('');
       setActiveTab('orders');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'تعذر تسجيل الطلب', 'error');
@@ -647,87 +685,33 @@ export function AffiliateDashboardPage() {
             </p>
           </div>
 
-          <div className="space-y-3 pt-3 border-t border-[#F1F3FA]">
-            <div className="grid grid-cols-2 gap-2 text-xs bg-[#F7F8FF] p-2.5 rounded-xl border border-[#E7EAF3]">
-              <div>
-                <p className="text-[#7B849A]">السعر الأساسي</p>
-                <p className="font-mono-num font-semibold text-[#55607A]">{formatEGP(p.basePrice)}</p>
-              </div>
-              <div>
-                <p className="text-[#7B849A]">سعر البيع</p>
-                <p className="font-mono-num font-bold text-[#26324B]">{formatEGP(p.salePrice)}</p>
-              </div>
-            </div>
+          <AffiliatePricingPanel
+            product={p}
+            variant="compact"
+            showInlineLinkStats={link ? { clicks: link.clicksCount, orders: productOrders } : null}
+            onQuickOrder={(customPrice) => {
+              setSelectedProductId(p.id);
+              setCustomPriceInput(customPrice !== null ? String(customPrice) : '');
+              setActiveTab('new-order');
+            }}
+          />
 
-            <div className="flex items-center justify-between text-sm">
-              <span className="text-[#16A36A] font-semibold">عمولة المسوّق</span>
-              <span className="font-mono-num tabular-nums font-extrabold text-[#16A36A]">
-                {canCreateOrder ? formatEGP(p.affiliateCommission) : 'بعد الاعتماد'}
-              </span>
-            </div>
-
-            {link && (
-              <div className="flex items-center justify-between text-[11px] px-3 py-2 rounded-lg bg-[#E9FAFC] border border-[#27C6DA]/30 text-[#0E8FA3] font-semibold">
-                <span className="inline-flex items-center gap-1">
-                  <MousePointerClick className="w-3.5 h-3.5" />
-                  <span className="font-mono-num">{link.clicksCount}</span> نقرة
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <ShoppingBag className="w-3.5 h-3.5" />
-                  <span className="font-mono-num">{productOrders}</span> طلب
-                </span>
-              </div>
-            )}
-
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                disabled={linkBusyId === p.id || !canCreateOrder}
-                onClick={() => handleGenerateAndCopyLink(p)}
-                className="py-2 text-xs ds-btn-cyan inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
-              >
-                <Link2 className="w-3.5 h-3.5" />
-                <span>{link ? 'نسخ الرابط' : 'إنشاء رابط'}</span>
-              </button>
-              <button
-                type="button"
-                disabled={linkBusyId === p.id || !canCreateOrder}
-                onClick={() => handleShareLink(p)}
-                className="py-2 text-xs ds-btn-secondary inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
-              >
-                <Share2 className="w-3.5 h-3.5" />
-                <span>مشاركة</span>
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => navigate(`/product/${encodeURIComponent(p.id)}`)}
-                className="py-2 text-xs ds-btn-secondary inline-flex items-center justify-center gap-1 cursor-pointer"
-              >
-                <ExternalLink className="w-3.5 h-3.5" />
-                <span>التفاصيل</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setMediaModalProduct(p)}
-                className="py-2 text-xs ds-btn-secondary cursor-pointer"
-              >
-                المواد التسويقية
-              </button>
-            </div>
-
+          <div className="flex items-center justify-between gap-2 text-[11px] pt-1">
             <button
               type="button"
-              disabled={!canCreateOrder || p.stock <= 0}
-              onClick={() => {
-                setSelectedProductId(p.id);
-                setActiveTab('new-order');
-              }}
-              className="w-full py-2.5 text-xs ds-btn-primary disabled:opacity-50 cursor-pointer"
+              onClick={() => setMediaModalProduct(p)}
+              className="text-[#3346D3] hover:text-[#20254A] font-semibold cursor-pointer"
             >
-              تسجيل طلب للعميل
+              المواد والنصوص التسويقية
+            </button>
+            <button
+              type="button"
+              disabled={linkBusyId === p.id || !canCreateOrder}
+              onClick={() => handleShareLink(p)}
+              className="inline-flex items-center gap-1 text-[#55607A] hover:text-[#3346D3] font-semibold cursor-pointer disabled:opacity-50"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              <span>مشاركة</span>
             </button>
           </div>
         </div>
@@ -1467,9 +1451,66 @@ export function AffiliateDashboardPage() {
           <div className="space-y-1">
             <h2 className="text-xl font-bold text-[#26324B]">تسجيل طلب جديد لعميل</h2>
             <p className="text-xs text-[#55607A]">
-              يُربط الطلب تلقائياً بمعرف حسابك (<span dir="ltr">{user.email}</span>) دون إمكانية تغييره أو تعديل السعر أو العمولة.
+              يُربط الطلب تلقائياً بمعرف حسابك (<span dir="ltr">{user.email}</span>). يمكنك رفع سعر البيع عن الحد الأدنى المسموح عند تفعيل ذلك للمنتج.
             </p>
           </div>
+
+          {cartItems.length > 0 && (
+            <div className="ds-card p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-sm font-bold text-[#20254A]">
+                  سلة المنتجات المحفوظة ({cartItems.length})
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearAffiliateCart();
+                    setCartItems([]);
+                  }}
+                  className="text-xs font-semibold text-[#E5484D] hover:underline cursor-pointer"
+                >
+                  تفريغ السلة
+                </button>
+              </div>
+              <div className="space-y-2">
+                {cartItems.map((item) => (
+                  <div
+                    key={item.productId}
+                    className="flex flex-wrap items-center justify-between gap-3 p-2.5 rounded-xl bg-[#F7F8FF] border border-[#E7EAF3] text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-bold text-[#26324B] truncate">{item.productName}</p>
+                      <p className="text-[#55607A] font-mono-num">
+                        الكمية: {item.quantity}
+                        {item.customSalePrice ? ` · سعر مخصص: ${formatEGP(item.customSalePrice)}` : ''}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedProductId(item.productId);
+                          setOrderQty(item.quantity);
+                          setCustomPriceInput(item.customSalePrice ? String(item.customSalePrice) : '');
+                          showToast('تم تحميل بيانات المنتج في نموذج الطلب.', 'success');
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-[#3346D3] text-white font-semibold cursor-pointer"
+                      >
+                        تطبيق في الطلب
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCartItems(removeFromAffiliateCart(item.productId))}
+                        className="px-2.5 py-1.5 rounded-lg border border-[#E7EAF3] text-[#55607A] hover:text-[#E5484D] cursor-pointer"
+                      >
+                        حذف
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           <form onSubmit={handleCreateOrder} className="ds-card p-6 space-y-5">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -1478,7 +1519,10 @@ export function AffiliateDashboardPage() {
                 <select
                   required
                   value={selectedProduct?.id || ''}
-                  onChange={(e) => setSelectedProductId(e.target.value)}
+                  onChange={(e) => {
+                    setSelectedProductId(e.target.value);
+                    setCustomPriceInput('');
+                  }}
                   className="w-full px-3.5 py-2.5 ds-input"
                 >
                   {publicProducts.length === 0 && <option value="">لا توجد منتجات معتمدة</option>}
@@ -1504,27 +1548,66 @@ export function AffiliateDashboardPage() {
               </label>
             </div>
 
-            {selectedProduct && (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-4 rounded-xl bg-[#F7F8FF] border border-[#E7EAF3] text-xs">
-                <div>
-                  <p className="text-[#55607A]">سعر القطعة</p>
-                  <p className="font-mono-num text-[#26324B] font-semibold mt-1">{formatEGP(selectedProduct.salePrice)}</p>
-                </div>
-                <div>
-                  <p className="text-[#55607A]">الشحن ({SHIPPING_MODE_LABELS[selectedProduct.shippingMode]})</p>
-                  <p className="font-mono-num text-[#26324B] font-semibold mt-1">{formatEGP(selectedProduct.shippingCost)}</p>
-                </div>
-                <div>
-                  <p className="text-[#55607A]">إجمالي العميل</p>
-                  <p className="font-mono-num text-[#3346D3] font-bold mt-1">
-                    {formatEGP(selectedProduct.salePrice * orderQty + selectedProduct.shippingCost)}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-[#16A36A] font-medium">عمولتك المتوقعة</p>
-                  <p className="font-mono-num text-[#16A36A] font-bold mt-1">
-                    {formatEGP(selectedProduct.affiliateCommission * orderQty)}
-                  </p>
+            {selectedProduct && orderPricing && (
+              <div className="space-y-3">
+                {orderPricing.allowCustomPrice && (
+                  <div className="p-3.5 rounded-xl bg-[#EEF0FD] border border-[#3346D3]/20 flex flex-col sm:flex-row sm:items-end gap-3 text-xs">
+                    <label className="flex-1 space-y-1">
+                      <span className="font-bold text-[#20254A]">
+                        سعر بيع مخصص للقطعة (اختياري — أقل سعر مسموح: {formatEGP(orderPricing.minSalePrice)})
+                      </span>
+                      <input
+                        type="number"
+                        min={orderPricing.minSalePrice}
+                        step="1"
+                        value={customPriceInput}
+                        onChange={(e) => setCustomPriceInput(e.target.value)}
+                        placeholder={`السعر المقترح ${orderPricing.suggestedSalePrice}`}
+                        dir="ltr"
+                        className="w-full px-3 py-2 ds-input font-mono-num text-sm bg-white"
+                      />
+                    </label>
+                    {customPriceInput.trim() !== '' && (
+                      <button
+                        type="button"
+                        onClick={() => setCustomPriceInput('')}
+                        className="px-3.5 py-2 rounded-lg bg-white border border-[#E7EAF3] font-semibold text-[#55607A] hover:text-[#3346D3] cursor-pointer"
+                      >
+                        استخدام السعر القياسي
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {!orderPricing.isCustomPriceValid && (
+                  <p className="text-xs font-semibold text-[#E5484D]">{orderPricing.validationError}</p>
+                )}
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-4 rounded-xl bg-[#F7F8FF] border border-[#E7EAF3] text-xs">
+                  <div>
+                    <p className="text-[#55607A]">سعر القطعة</p>
+                    <p className="font-mono-num text-[#26324B] font-semibold mt-1">
+                      {formatEGP(orderPricing.effectiveSalePrice)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[#55607A]">الشحن ({SHIPPING_MODE_LABELS[selectedProduct.shippingMode]})</p>
+                    <p className="font-mono-num text-[#26324B] font-semibold mt-1">
+                      {formatEGP(selectedProduct.shippingCost)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[#55607A]">إجمالي العميل</p>
+                    <p className="font-mono-num text-[#3346D3] font-bold mt-1">
+                      {formatEGP(orderPricing.effectiveSalePrice * orderQty + selectedProduct.shippingCost)}
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-[#E8F7F0] border border-[#16A36A]/25 px-2.5 py-1.5">
+                    <p className="text-[#16A36A] font-semibold">ربحك المتوقع</p>
+                    <p className="font-mono-num text-[#16A36A] font-extrabold mt-0.5">
+                      {formatEGP(orderPricing.expectedProfit * orderQty)}
+                    </p>
+                  </div>
                 </div>
               </div>
             )}
@@ -1575,7 +1658,7 @@ export function AffiliateDashboardPage() {
 
             <button
               type="submit"
-              disabled={!canCreateOrder || !selectedProduct || submittingOrder}
+              disabled={!canCreateOrder || !selectedProduct || !orderPricing?.isCustomPriceValid || submittingOrder}
               className="w-full py-3 text-sm ds-btn-primary disabled:opacity-50 cursor-pointer"
             >
               {submittingOrder ? 'جارٍ تسجيل الطلب...' : 'تأكيد وتسجيل الطلب'}

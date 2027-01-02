@@ -130,9 +130,11 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'merchantId', 'merchantUid', 'merchantName', 'nameAr', 'descriptionAr',
           'category', 'basePrice', 'salePrice', 'suggestedCommission',
-          'affiliateCommission', 'platformFee', 'merchantNet', 'stock',
+          'affiliateCommission', 'platformFee', 'merchantNet',
+          'minSalePrice', 'maxCommission', 'platformFeeType', 'platformFeeValue', 'allowAffiliateCustomPrice',
+          'stock',
           'weightDimensions', 'shippingMode', 'shippingCost', 'returnPolicyAr',
-          'specsAr', 'marketingCopyAr', 'imageUrl', 'videoUrl',
+          'specsAr', 'marketingCopyAr', 'imageUrl', 'extraImageUrls', 'videoUrl', 'sku',
           'status', 'isActive', 'rejectionReason',
           'supplierId', 'supplierName', 'externalProductId', 'lastSyncedAt',
           'createdAt', 'updatedAt'
@@ -151,6 +153,11 @@ service cloud.firestore {
         && data.merchantNet is number && data.merchantNet >= 0 && data.merchantNet <= data.salePrice
         && (data.salePrice - data.affiliateCommission - data.platformFee) - data.merchantNet <= 0.05
         && data.merchantNet - (data.salePrice - data.affiliateCommission - data.platformFee) <= 0.05
+        && (!('minSalePrice' in data) || (data.minSalePrice is number && data.minSalePrice >= 0 && data.minSalePrice <= 1000000))
+        && (!('maxCommission' in data) || (data.maxCommission is number && data.maxCommission >= 0 && data.maxCommission <= 1000000))
+        && (!('platformFeeType' in data) || data.platformFeeType in ['fixed', 'percent'])
+        && (!('platformFeeValue' in data) || (data.platformFeeValue is number && data.platformFeeValue >= 0 && data.platformFeeValue <= 1000000))
+        && (!('allowAffiliateCustomPrice' in data) || data.allowAffiliateCustomPrice is bool)
         && data.stock is number && data.stock >= 0 && data.stock <= 1000000
         && (!('weightDimensions' in data) || (data.weightDimensions is string && data.weightDimensions.size() <= 120))
         && data.shippingMode in ['merchant', 'platform']
@@ -159,7 +166,9 @@ service cloud.firestore {
         && (!('specsAr' in data) || (data.specsAr is string && data.specsAr.size() <= 1500))
         && (!('marketingCopyAr' in data) || (data.marketingCopyAr is string && data.marketingCopyAr.size() <= 2000))
         && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 300000))
+        && (!('extraImageUrls' in data) || (data.extraImageUrls is list && data.extraImageUrls.size() <= 8))
         && (!('videoUrl' in data) || (data.videoUrl is string && data.videoUrl.size() <= 500))
+        && (!('sku' in data) || (data.sku is string && data.sku.size() <= 80))
         && data.status in ['pending_review', 'approved', 'rejected', 'hidden']
         && data.isActive is bool
         && (!('rejectionReason' in data) || (data.rejectionReason is string && data.rejectionReason.size() <= 400))
@@ -205,13 +214,16 @@ service cloud.firestore {
           'orderNumber', 'productId', 'productName', 'merchantId', 'merchantUid',
           'merchantName', 'affiliateUid', 'affiliateName', 'quantity',
           'unitPriceSnapshot', 'affiliateCommissionPerUnitSnapshot',
-          'platformFeePerUnitSnapshot', 'merchantNetPerUnitSnapshot',
+          'platformFeePerUnitSnapshot', 'merchantNetPerUnitSnapshot', 'customPriceApplied',
           'subtotal', 'shippingCost', 'totalAmount',
           'totalAffiliateCommission', 'totalPlatformFee', 'totalMerchantNet',
           'customerName', 'customerPhone', 'customerAltPhone',
           'governorate', 'city', 'address', 'paymentMethod', 'paymentStatus',
           'shippingMode', 'courierName', 'trackingNumber', 'deliveryProofUrl',
-          'notes', 'cancelReason', 'status', 'statusHistory', 'createdAt', 'updatedAt'
+          'notes', 'cancelReason', 'status', 'statusHistory',
+          'supplierId', 'supplierName', 'supplierCostPerUnitSnapshot', 'supplierCostSnapshot',
+          'supplierOrderNumber', 'supplierDispatchStatus', 'supplierDispatchedAt', 'supplierDispatchNote',
+          'createdAt', 'updatedAt'
         ])
         && data.orderNumber is string && data.orderNumber.size() >= 5 && data.orderNumber.size() <= 40 && data.orderNumber.matches('^[A-Z0-9\\-]+$')
         && isValidId(data.productId)
@@ -226,6 +238,7 @@ service cloud.firestore {
         && data.affiliateCommissionPerUnitSnapshot is number && data.affiliateCommissionPerUnitSnapshot >= 0 && data.affiliateCommissionPerUnitSnapshot <= data.unitPriceSnapshot
         && data.platformFeePerUnitSnapshot is number && data.platformFeePerUnitSnapshot >= 0 && data.platformFeePerUnitSnapshot <= data.unitPriceSnapshot
         && data.merchantNetPerUnitSnapshot is number && data.merchantNetPerUnitSnapshot >= 0 && data.merchantNetPerUnitSnapshot <= data.unitPriceSnapshot
+        && (!('customPriceApplied' in data) || data.customPriceApplied is bool)
         && data.subtotal is number && data.subtotal > 0 && data.subtotal <= 10000000
         && data.shippingCost is number && data.shippingCost >= 0 && data.shippingCost <= 5000
         && data.totalAmount is number && data.totalAmount >= data.subtotal && data.totalAmount <= 10000000
@@ -248,6 +261,14 @@ service cloud.firestore {
         && (!('deliveryProofUrl' in data) || (data.deliveryProofUrl is string && data.deliveryProofUrl.size() <= 500))
         && (!('notes' in data) || (data.notes is string && data.notes.size() <= 500))
         && (!('cancelReason' in data) || (data.cancelReason is string && data.cancelReason.size() <= 400))
+        && (!('supplierId' in data) || (data.supplierId is string && data.supplierId.size() <= 128 && data.supplierId.matches('^[a-zA-Z0-9_\\-]*$')))
+        && (!('supplierName' in data) || (data.supplierName is string && data.supplierName.size() <= 120))
+        && (!('supplierCostPerUnitSnapshot' in data) || (data.supplierCostPerUnitSnapshot is number && data.supplierCostPerUnitSnapshot >= 0 && data.supplierCostPerUnitSnapshot <= 1000000))
+        && (!('supplierCostSnapshot' in data) || (data.supplierCostSnapshot is number && data.supplierCostSnapshot >= 0 && data.supplierCostSnapshot <= 10000000))
+        && (!('supplierOrderNumber' in data) || (data.supplierOrderNumber is string && data.supplierOrderNumber.size() <= 80))
+        && (!('supplierDispatchStatus' in data) || data.supplierDispatchStatus in ['not_sent', 'sent', 'confirmed', 'failed'])
+        && (!('supplierDispatchedAt' in data) || (data.supplierDispatchedAt is string && data.supplierDispatchedAt.size() <= 40))
+        && (!('supplierDispatchNote' in data) || (data.supplierDispatchNote is string && data.supplierDispatchNote.size() <= 400))
         && data.status in ['New', 'Pending Confirmation', 'Confirmed', 'Processing', 'Shipped', 'Out for Delivery', 'Delivered', 'Cancelled', 'Returned']
         && data.statusHistory is list && data.statusHistory.size() >= 1 && data.statusHistory.size() <= 25
         && data.statusHistory[0] is map
@@ -378,7 +399,7 @@ service cloud.firestore {
           'netAmount', 'reference', 'note', 'status', 'createdByUid',
           'createdAt', 'updatedAt'
         ])
-        && data.partyType in ['merchant', 'affiliate']
+        && data.partyType in ['merchant', 'affiliate', 'supplier']
         && isValidId(data.partyId)
         && isValidId(data.partyUid)
         && data.partyName is string && data.partyName.size() >= 2 && data.partyName.size() <= 120
@@ -721,6 +742,8 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'name', 'description', 'contactName', 'contactPhone', 'contactEmail',
           'websiteUrl', 'logoUrl',
+          'productCategories', 'deliveryAreas', 'wholesalePricingNote',
+          'defaultShippingCost', 'returnPolicyAr', 'orderDispatchMethod',
           'supplierType', 'adapterKey', 'status', 'connectionStatus',
           'connectionMessage', 'syncMethod', 'defaultMarginPercent',
           'apiBaseUrl', 'productsCount', 'ordersCount', 'lastSyncedAt',
@@ -734,6 +757,12 @@ service cloud.firestore {
         && (!('contactEmail' in data) || (data.contactEmail is string && data.contactEmail.size() <= 160))
         && (!('websiteUrl' in data) || (data.websiteUrl is string && data.websiteUrl.size() <= 400))
         && (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 500))
+        && (!('productCategories' in data) || (data.productCategories is string && data.productCategories.size() <= 300))
+        && (!('deliveryAreas' in data) || (data.deliveryAreas is string && data.deliveryAreas.size() <= 400))
+        && (!('wholesalePricingNote' in data) || (data.wholesalePricingNote is string && data.wholesalePricingNote.size() <= 600))
+        && (!('defaultShippingCost' in data) || (data.defaultShippingCost is number && data.defaultShippingCost >= 0 && data.defaultShippingCost <= 5000))
+        && (!('returnPolicyAr' in data) || (data.returnPolicyAr is string && data.returnPolicyAr.size() <= 600))
+        && (!('orderDispatchMethod' in data) || data.orderDispatchMethod in ['manual', 'whatsapp', 'email', 'api'])
         && data.supplierType in ['taager', 'rest_api', 'custom_webhook', 'manual_catalog', 'other']
         && data.adapterKey in ['taager', 'generic_rest', 'manual']
         && data.status in ['active', 'inactive', 'paused']
@@ -1027,10 +1056,47 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/products/$(incoming().productId)).data.stock >= incoming().quantity
         && incoming().merchantId == get(/databases/$(database)/documents/products/$(incoming().productId)).data.merchantId
         && incoming().merchantUid == get(/databases/$(database)/documents/products/$(incoming().productId)).data.merchantUid
-        && incoming().unitPriceSnapshot == get(/databases/$(database)/documents/products/$(incoming().productId)).data.salePrice
-        && incoming().affiliateCommissionPerUnitSnapshot == get(/databases/$(database)/documents/products/$(incoming().productId)).data.affiliateCommission
+        && (!('supplierId' in incoming()) || incoming().supplierId == get(/databases/$(database)/documents/products/$(incoming().productId)).data.supplierId)
+        && (!('supplierCostPerUnitSnapshot' in incoming()) || incoming().supplierCostPerUnitSnapshot == get(/databases/$(database)/documents/products/$(incoming().productId)).data.basePrice)
+        && (!('supplierCostSnapshot' in incoming()) || (
+          'supplierCostPerUnitSnapshot' in incoming()
+          && (incoming().supplierCostPerUnitSnapshot * incoming().quantity) - incoming().supplierCostSnapshot <= 0.05
+          && incoming().supplierCostSnapshot - (incoming().supplierCostPerUnitSnapshot * incoming().quantity) <= 0.05
+        ))
         && incoming().platformFeePerUnitSnapshot == get(/databases/$(database)/documents/products/$(incoming().productId)).data.platformFee
         && incoming().merchantNetPerUnitSnapshot == get(/databases/$(database)/documents/products/$(incoming().productId)).data.merchantNet
+        && (
+          (
+            (!('customPriceApplied' in incoming()) || incoming().customPriceApplied == false)
+            && incoming().unitPriceSnapshot == get(/databases/$(database)/documents/products/$(incoming().productId)).data.salePrice
+            && incoming().affiliateCommissionPerUnitSnapshot == get(/databases/$(database)/documents/products/$(incoming().productId)).data.affiliateCommission
+          )
+          || (
+            'customPriceApplied' in incoming()
+            && incoming().customPriceApplied == true
+            && (!('allowAffiliateCustomPrice' in get(/databases/$(database)/documents/products/$(incoming().productId)).data)
+              || get(/databases/$(database)/documents/products/$(incoming().productId)).data.allowAffiliateCustomPrice == true)
+            && (
+              (('minSalePrice' in get(/databases/$(database)/documents/products/$(incoming().productId)).data
+                && get(/databases/$(database)/documents/products/$(incoming().productId)).data.minSalePrice > 0)
+                && incoming().unitPriceSnapshot >= get(/databases/$(database)/documents/products/$(incoming().productId)).data.minSalePrice - 0.05)
+              || (!('minSalePrice' in get(/databases/$(database)/documents/products/$(incoming().productId)).data
+                && get(/databases/$(database)/documents/products/$(incoming().productId)).data.minSalePrice > 0)
+                && incoming().unitPriceSnapshot >= (
+                  get(/databases/$(database)/documents/products/$(incoming().productId)).data.salePrice
+                  - get(/databases/$(database)/documents/products/$(incoming().productId)).data.affiliateCommission
+                ) - 0.05)
+            )
+            && incoming().affiliateCommissionPerUnitSnapshot <= (
+              incoming().unitPriceSnapshot
+              - incoming().merchantNetPerUnitSnapshot
+              - incoming().platformFeePerUnitSnapshot
+            ) + 0.05
+            && (!('maxCommission' in get(/databases/$(database)/documents/products/$(incoming().productId)).data
+              && get(/databases/$(database)/documents/products/$(incoming().productId)).data.maxCommission > 0)
+              || incoming().affiliateCommissionPerUnitSnapshot <= get(/databases/$(database)/documents/products/$(incoming().productId)).data.maxCommission + 0.05)
+          )
+        )
         && (incoming().unitPriceSnapshot * incoming().quantity) - incoming().subtotal <= 0.05
         && incoming().subtotal - (incoming().unitPriceSnapshot * incoming().quantity) <= 0.05
         && (incoming().affiliateCommissionPerUnitSnapshot * incoming().quantity) - incoming().totalAffiliateCommission <= 0.05

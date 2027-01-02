@@ -112,6 +112,11 @@ export interface MvProduct {
   affiliateCommission: number;
   platformFee: number;
   merchantNet: number;
+  minSalePrice?: number;
+  maxCommission?: number;
+  platformFeeType?: 'fixed' | 'percent';
+  platformFeeValue?: number;
+  allowAffiliateCustomPrice?: boolean;
   stock: number;
   weightDimensions?: string;
   shippingMode: ShippingMode;
@@ -120,7 +125,9 @@ export interface MvProduct {
   specsAr?: string;
   marketingCopyAr?: string;
   imageUrl?: string;
+  extraImageUrls?: string[];
   videoUrl?: string;
+  sku?: string;
   status: ProductStatus;
   isActive: boolean;
   rejectionReason?: string;
@@ -168,6 +175,7 @@ export interface MvOrder {
   affiliateCommissionPerUnitSnapshot: number;
   platformFeePerUnitSnapshot: number;
   merchantNetPerUnitSnapshot: number;
+  customPriceApplied?: boolean;
   subtotal: number;
   shippingCost: number;
   totalAmount: number;
@@ -188,6 +196,14 @@ export interface MvOrder {
   deliveryProofUrl?: string;
   notes?: string;
   cancelReason?: string;
+  supplierId?: string;
+  supplierName?: string;
+  supplierCostPerUnitSnapshot?: number;
+  supplierCostSnapshot?: number;
+  supplierOrderNumber?: string;
+  supplierDispatchStatus?: 'not_sent' | 'sent' | 'confirmed' | 'failed';
+  supplierDispatchedAt?: string;
+  supplierDispatchNote?: string;
   status: OrderStatus;
   statusHistory: OrderStatusHistoryItem[];
   createdAt?: FirestoreTimestampLike;
@@ -271,7 +287,7 @@ export interface WithdrawalLock {
 
 export interface Settlement {
   id: string;
-  partyType: 'merchant' | 'affiliate';
+  partyType: 'merchant' | 'affiliate' | 'supplier';
   partyId: string;
   partyUid: string;
   partyName: string;

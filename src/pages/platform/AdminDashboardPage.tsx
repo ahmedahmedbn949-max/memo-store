@@ -64,7 +64,13 @@ import {
   SHIPPING_MODE_LABELS,
   WITHDRAWAL_STATUS_LABELS,
 } from '../../platform/constants';
-import { calculatePricingBreakdown, deriveAdminOverview, deriveAffiliateLedger } from '../../platform/ledger';
+import {
+  calculatePlatformFeeAmount,
+  calculatePricingBreakdown,
+  deriveAdminOverview,
+  deriveAffiliateLedger,
+  roundMoney,
+} from '../../platform/ledger';
 import {
   adminCreateSettlement,
   adminDeleteProduct,
@@ -1002,6 +1008,12 @@ export function AdminDashboardPage() {
                       <td className="py-3.5 px-4 text-xs">
                         <p className="text-[#26324B] font-medium truncate max-w-[180px]">{o.productName} ×{o.quantity}</p>
                         <p className="text-[#7B849A]">{o.merchantName}</p>
+                        {(o.supplierId || o.supplierName) && (
+                          <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 text-[10px] font-bold rounded-full bg-[#EEF0FD] text-[#3346D3] border border-[#D7DEF5]">
+                            مورد: {o.supplierName || 'خارجي'}
+                            {o.supplierOrderNumber ? ` · #${o.supplierOrderNumber}` : ''}
+                          </span>
+                        )}
                       </td>
                       <td className="py-3.5 px-4 text-xs text-[#55607A]">{o.affiliateName}</td>
                       <td className="py-3.5 px-4 text-xs">
@@ -1587,9 +1599,33 @@ function AdminProductModal({
   const [affiliateCommission, setAffiliateCommission] = useState(
     String(product?.affiliateCommission ?? product?.suggestedCommission ?? 100)
   );
-  const suggestedCommission = product?.suggestedCommission ?? Number(affiliateCommission);
-  const [platformFee, setPlatformFee] = useState(
-    String(product?.platformFee ?? Math.round(((product?.salePrice ?? 1000) * defaultFeePercent) / 100))
+  const [suggestedCommission, setSuggestedCommission] = useState(
+    String(product?.suggestedCommission ?? product?.affiliateCommission ?? 100)
+  );
+  const initialMinSale =
+    typeof product?.minSalePrice === 'number' && product.minSalePrice > 0
+      ? product.minSalePrice
+      : Math.max(
+          0,
+          roundMoney(
+            (product?.salePrice ?? 1000) - (product?.affiliateCommission ?? product?.suggestedCommission ?? 100)
+          )
+        );
+  const [minSalePrice, setMinSalePrice] = useState(String(initialMinSale));
+  const [maxCommission, setMaxCommission] = useState(
+    product?.maxCommission && product.maxCommission > 0 ? String(product.maxCommission) : ''
+  );
+  const [platformFeeType, setPlatformFeeType] = useState<'fixed' | 'percent'>(
+    product?.platformFeeType === 'percent' ? 'percent' : 'fixed'
+  );
+  const [platformFeeValue, setPlatformFeeValue] = useState(
+    String(
+      product?.platformFeeValue ??
+        (product?.platformFee ?? Math.round(((product?.salePrice ?? 1000) * defaultFeePercent) / 100))
+    )
+  );
+  const [allowAffiliateCustomPrice, setAllowAffiliateCustomPrice] = useState(
+    product?.allowAffiliateCustomPrice !== false
   );
   const [stock, setStock] = useState(String(product?.stock ?? 10));
   const [shippingMode, setShippingMode] = useState<ShippingMode>(product?.shippingMode || 'merchant');
@@ -1604,7 +1640,19 @@ function AdminProductModal({
   const [rejectionReason, setRejectionReason] = useState(product?.rejectionReason || '');
   const [saving, setSaving] = useState(false);
 
-  const breakdown = calculatePricingBreakdown(Number(salePrice), Number(affiliateCommission), Number(platformFee));
+  const computedPlatformFee = calculatePlatformFeeAmount(
+    Number(salePrice),
+    platformFeeType,
+    Number(platformFeeValue)
+  );
+  const suggestedSalePrice = roundMoney(
+    Math.max(0, Number(minSalePrice) || 0) + Math.max(0, Number(suggestedCommission) || 0)
+  );
+  const breakdown = calculatePricingBreakdown(
+    Number(salePrice),
+    Number(affiliateCommission),
+    computedPlatformFee
+  );
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1612,6 +1660,7 @@ function AdminProductModal({
       showToast('صافي التاجر يجب أن يكون صفراً أو أكثر.', 'error');
       return;
     }
+    const parsedMaxComm = maxCommission.trim() !== '' ? Math.max(0, Number(maxCommission) || 0) : 0;
     setSaving(true);
     const chosenMer = merchants.find((m) => m.id === merchantId);
     try {
@@ -1628,9 +1677,14 @@ function AdminProductModal({
         category,
         basePrice: Number(basePrice),
         salePrice: Number(salePrice),
-        suggestedCommission: Number(suggestedCommission),
+        suggestedCommission: Math.max(0, Number(suggestedCommission) || 0),
         affiliateCommission: Number(affiliateCommission),
-        platformFee: Number(platformFee),
+        platformFee: computedPlatformFee,
+        minSalePrice: Math.max(0, Number(minSalePrice) || 0),
+        maxCommission: parsedMaxComm,
+        platformFeeType,
+        platformFeeValue: Math.max(0, Number(platformFeeValue) || 0),
+        allowAffiliateCustomPrice,
         stock: Number(stock),
         shippingMode,
         shippingCost: Number(shippingCost),
@@ -1685,34 +1739,117 @@ function AdminProductModal({
           <textarea required rows={3} value={descriptionAr} onChange={(e) => setDescriptionAr(e.target.value)} className={inputCls} />
         </label>
 
-        {/* Pricing Breakdown */}
-        <div className="p-4 rounded-xl bg-[#F7F8FF] border border-[#E7EAF3] space-y-3">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+        {/* Pricing Breakdown & Affiliate Profit Controls */}
+        <div className="p-4 rounded-xl bg-[#F7F8FF] border border-[#E7EAF3] space-y-4">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
             <label className="space-y-1">
-              <span className="text-[#55607A]">التكلفة / الأساسي</span>
+              <span className="text-[#55607A]">السعر الأساسي / التكلفة</span>
               <input type="number" min={0} value={basePrice} onChange={(e) => setBasePrice(e.target.value)} className={inputCls} />
+            </label>
+            <label className="space-y-1">
+              <span className="text-[#26324B] font-semibold">أقل سعر بيع مسموح</span>
+              <input type="number" min={0} value={minSalePrice} onChange={(e) => setMinSalePrice(e.target.value)} className={inputCls} />
+            </label>
+            <label className="space-y-1">
+              <span className="text-[#3346D3] font-semibold">العمولة المقترحة للمسوق</span>
+              <input
+                type="number"
+                min={0}
+                value={suggestedCommission}
+                onChange={(e) => setSuggestedCommission(e.target.value)}
+                className={inputCls}
+              />
             </label>
             <label className="space-y-1">
               <span className="text-[#26324B] font-semibold">سعر البيع النهائي</span>
               <input type="number" min={1} value={salePrice} onChange={(e) => setSalePrice(e.target.value)} className={inputCls} />
             </label>
             <label className="space-y-1">
-              <span className="text-[#16A36A] font-semibold">عمولة المسوق النهائية</span>
+              <span className="text-[#16A36A] font-semibold">عمولة المسوق المعتمدة</span>
               <input type="number" min={0} value={affiliateCommission} onChange={(e) => setAffiliateCommission(e.target.value)} className={inputCls} />
             </label>
             <label className="space-y-1">
-              <span className="text-[#0E8FA3] font-semibold">حصة المنصة (ج.م)</span>
-              <input type="number" min={0} value={platformFee} onChange={(e) => setPlatformFee(e.target.value)} className={inputCls} />
+              <span className="text-[#55607A]">الحد الأقصى للعمولة (اختياري)</span>
+              <input
+                type="number"
+                min={0}
+                value={maxCommission}
+                onChange={(e) => setMaxCommission(e.target.value)}
+                placeholder="بدون حد"
+                className={inputCls}
+              />
             </label>
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs pt-2 border-t border-[#E7EAF3]">
-            <span className="text-[#55607A]">
-              العمولة المقترحة من التاجر: <strong className="text-[#26324B] font-mono-num">{formatEGP(Number(suggestedCommission))}</strong>
-            </span>
-            <span className={breakdown.merchantNet >= 0 ? 'text-[#3346D3] font-semibold' : 'text-[#E5484D] font-semibold'}>
-              صافي التاجر المحسوب: <span className="font-mono-num">{formatEGP(breakdown.merchantNet)}</span>
-            </span>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs pt-3 border-t border-[#E7EAF3]">
+            <label className="space-y-1">
+              <span className="text-[#0E8FA3] font-semibold">نوع عمولة المنصة</span>
+              <select
+                value={platformFeeType}
+                onChange={(e) => setPlatformFeeType(e.target.value as 'fixed' | 'percent')}
+                className={inputCls}
+              >
+                <option value="fixed">مبلغ ثابت (ج.م)</option>
+                <option value="percent">نسبة مئوية (%)</option>
+              </select>
+            </label>
+            <label className="space-y-1">
+              <span className="text-[#0E8FA3] font-semibold">
+                {platformFeeType === 'percent' ? 'نسبة المنصة (%)' : 'قيمة عمولة المنصة (ج.م)'}
+              </span>
+              <input
+                type="number"
+                min={0}
+                max={platformFeeType === 'percent' ? 100 : undefined}
+                step="0.5"
+                value={platformFeeValue}
+                onChange={(e) => setPlatformFeeValue(e.target.value)}
+                className={inputCls}
+              />
+            </label>
+            <label className="flex items-center gap-2.5 pt-5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={allowAffiliateCustomPrice}
+                onChange={(e) => setAllowAffiliateCustomPrice(e.target.checked)}
+                className="w-4 h-4 accent-[#3346D3]"
+              />
+              <span className="text-[#26324B] font-medium">السماح للمسوق بتخصيص السعر</span>
+            </label>
           </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs pt-3 border-t border-[#E7EAF3]">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[#20254A]">
+                السعر المقترح للبيع:{' '}
+                <strong className="font-mono-num text-[#3346D3]">{formatEGP(suggestedSalePrice)}</strong>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setSalePrice(String(suggestedSalePrice));
+                  setAffiliateCommission(String(Math.max(0, Number(suggestedCommission) || 0)));
+                }}
+                className="px-2.5 py-1 rounded-lg bg-white border border-[#3346D3]/30 text-[11px] font-semibold text-[#3346D3] hover:bg-[#EEF0FD] cursor-pointer"
+              >
+                تطبيق كسعر بيع نهائي
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-[#0E8FA3] font-medium">
+                حصة المنصة المحسوبة: <strong className="font-mono-num">{formatEGP(computedPlatformFee)}</strong>
+              </span>
+              <span className={breakdown.merchantNet >= 0 ? 'text-[#3346D3] font-semibold' : 'text-[#E5484D] font-semibold'}>
+                صافي التاجر/المورد: <span className="font-mono-num">{formatEGP(breakdown.merchantNet)}</span>
+              </span>
+            </div>
+          </div>
+
+          {Number(minSalePrice) > 0 && Number(basePrice) > 0 && Number(minSalePrice) < Number(basePrice) && (
+            <p className="text-[11px] font-semibold text-[#D97706]">
+              تنبيه: أقل سعر بيع أقل من السعر الأساسي للمنتج ({formatEGP(Number(basePrice))}).
+            </p>
+          )}
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">

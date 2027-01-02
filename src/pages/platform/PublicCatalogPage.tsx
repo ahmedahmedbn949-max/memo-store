@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Copy, Download, ExternalLink, Lock, Search } from 'lucide-react';
+import { Copy, Download, ExternalLink, Search } from 'lucide-react';
+import { AffiliatePricingPanel } from '../../components/platform/AffiliatePricingPanel';
 import { MediaImage } from '../../components/platform/StatusLabel';
 import { sanitizeBannerLink } from '../../platform/bannerStorage';
 import {
@@ -20,7 +21,7 @@ function readCategoryFromPath(path: string): string {
 }
 
 export function PublicCatalogPage() {
-  const { publicProducts, publicBanners, bannersLoaded, loading, isApprovedAffiliate, isAdmin, currentPath, navigate } = usePlatform();
+  const { publicProducts, publicBanners, bannersLoaded, loading, currentPath, navigate } = usePlatform();
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState(() => readCategoryFromPath(currentPath));
 
@@ -238,47 +239,12 @@ export function PublicCatalogPage() {
                   <p className="text-xs text-[#55607A] line-clamp-2">{prod.descriptionAr}</p>
                 </div>
 
-                <div className="space-y-3 pt-3 border-t border-[#E7EAF3]">
-                  <div className="flex items-center justify-between text-sm">
-                    <span className="text-[#55607A]">سعر البيع</span>
-                    <span className="font-mono-num tabular-nums font-bold text-[#26324B]">{formatEGP(prod.salePrice)}</span>
-                  </div>
-                  {(isApprovedAffiliate || isAdmin) ? (
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="text-[#16A36A] font-semibold">عمولة المسوق</span>
-                      <span className="font-mono-num tabular-nums font-bold text-[#16A36A]">
-                        {formatEGP(prod.affiliateCommission)}
-                      </span>
-                    </div>
-                  ) : (
-                    <p className="text-xs text-[#2563EB] flex items-center gap-1.5 font-semibold">
-                      <Lock className="w-3.5 h-3.5 text-[#7657E8]" />
-                      <span>العمولة تظهر للمسوقين المعتمدين</span>
-                    </p>
-                  )}
-                  <div className="flex items-center justify-between text-xs text-[#7B849A]">
-                    <span>{prod.stock > 0 ? `متوفر (${prod.stock})` : 'نفذ المخزون'}</span>
-                    <span>{SHIPPING_MODE_LABELS[prod.shippingMode]}</span>
-                  </div>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => navigate(`/product/${prod.id}`)}
-                      className="flex-1 py-2 text-xs ds-btn-secondary cursor-pointer"
-                    >
-                      التفاصيل
-                    </button>
-                    {(isApprovedAffiliate || isAdmin) && (
-                      <button
-                        type="button"
-                        onClick={() => navigate(`/affiliate?tab=new-order&productId=${prod.id}`)}
-                        className="flex-1 py-2 text-xs ds-btn-primary cursor-pointer"
-                      >
-                        تسجيل طلب
-                      </button>
-                    )}
-                  </div>
+                <div className="flex items-center justify-between text-xs text-[#7B849A]">
+                  <span>{prod.stock > 0 ? `متوفر (${prod.stock})` : 'نفذ المخزون'}</span>
+                  <span>{SHIPPING_MODE_LABELS[prod.shippingMode]}</span>
                 </div>
+
+                <AffiliatePricingPanel product={prod} variant="compact" />
               </div>
             </article>
           ))}
@@ -292,8 +258,28 @@ export function PublicProductDetailPage({ productId }: { productId: string }) {
   const { publicProducts, productMedia, isApprovedAffiliate, isAdmin, navigate, showToast } = usePlatform();
   const product = publicProducts.find((p) => p.id === productId);
   const canViewAffiliateData = isApprovedAffiliate || isAdmin;
+  const [selectedImage, setSelectedImage] = useState('');
+
+  useEffect(() => {
+    setSelectedImage(product?.imageUrl || '');
+  }, [product?.id, product?.imageUrl]);
 
   const mediaForProduct = productMedia.filter((m) => m.productId === productId);
+  const galleryUrls = useMemo(() => {
+    if (!product) return [];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    const push = (u?: string) => {
+      const c = (u || '').trim();
+      if (!c || seen.has(c)) return;
+      seen.add(c);
+      out.push(c);
+    };
+    push(product.imageUrl);
+    (product.extraImageUrls || []).forEach(push);
+    mediaForProduct.filter((m) => m.mediaType === 'image').forEach((m) => push(m.url));
+    return out;
+  }, [product, mediaForProduct]);
 
   if (!product) {
     return (
@@ -326,15 +312,38 @@ export function PublicProductDetailPage({ productId }: { productId: string }) {
       </button>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
-        <div className="lg:col-span-5">
+        <div className="lg:col-span-5 space-y-3">
           <div className="aspect-[4/3] ds-card overflow-hidden">
             <MediaImage
-              src={product.imageUrl}
+              src={selectedImage || product.imageUrl}
               alt={product.nameAr}
               fallbackTitle={product.nameAr}
               className="w-full h-full object-cover"
             />
           </div>
+          {galleryUrls.length > 1 && (
+            <div className="grid grid-cols-4 sm:grid-cols-5 gap-2">
+              {galleryUrls.map((url, idx) => {
+                const active = (selectedImage || product.imageUrl) === url;
+                return (
+                  <button
+                    key={url}
+                    type="button"
+                    onClick={() => setSelectedImage(url)}
+                    className={`aspect-square rounded-xl overflow-hidden border-2 cursor-pointer transition-colors ${
+                      active ? 'border-[#3346D3]' : 'border-[#E7EAF3] hover:border-[#3346D3]/50'
+                    }`}
+                  >
+                    <MediaImage
+                      src={url}
+                      alt={`${product.nameAr} ${idx + 1}`}
+                      className="w-full h-full object-cover"
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         <div className="lg:col-span-7 space-y-6">
@@ -367,38 +376,17 @@ export function PublicProductDetailPage({ productId }: { productId: string }) {
             </div>
           </div>
 
-          {canViewAffiliateData ? (
-            <div className="p-5 rounded-2xl bg-[#E8F7F0] border border-[#16A36A]/30 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-4">
-                <div>
-                  <p className="text-xs font-bold text-[#16A36A]">عمولتك النهائية المعتمدة لكل قطعة</p>
-                  <p className="text-3xl font-extrabold text-[#16A36A] font-mono-num tabular-nums mt-1">
-                    {formatEGP(product.affiliateCommission)}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => navigate(`/affiliate?tab=new-order&productId=${product.id}`)}
-                  className="px-6 py-3 text-sm ds-btn-primary cursor-pointer"
-                >
-                  تسجيل طلب جديد لهذا المنتج
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="ds-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <p className="text-sm text-[#55607A]">
-                سجّل كمسوق معتمد للاطلاع على العمولة النهائية وتحميل المكتبة التسويقية الكاملة وتسجيل الطلبات.
-              </p>
-              <button
-                type="button"
-                onClick={() => navigate('/join-affiliate')}
-                className="px-5 py-2.5 text-xs ds-btn-primary whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                انضم كمسوق
-              </button>
-            </div>
-          )}
+          <AffiliatePricingPanel
+            product={product}
+            variant="full"
+            extraMedia={mediaForProduct}
+            onViewDetails={() => {
+              const target = document.getElementById('product-media-library');
+              if (target) {
+                target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }
+            }}
+          />
 
           {product.specsAr && (
             <div className="space-y-1.5">
@@ -418,7 +406,7 @@ export function PublicProductDetailPage({ productId }: { productId: string }) {
 
       {/* Marketing Library */}
       {canViewAffiliateData && (
-        <section className="space-y-6 border-t border-[#E7EAF3] pt-10">
+        <section id="product-media-library" className="space-y-6 border-t border-[#E7EAF3] pt-10 scroll-mt-24">
           <h2 className="text-2xl font-extrabold text-[#26324B]">المكتبة التسويقية</h2>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">

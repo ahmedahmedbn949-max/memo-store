@@ -13,7 +13,7 @@ import {
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { deleteBannerStorageObject, sanitizeBannerLink } from './bannerStorage';
 import { BRAND_IMAGES, ORDER_TO_SHIPMENT_STATUS } from './constants';
-import { calculatePricingBreakdown, roundMoney } from './ledger';
+import { calculatePricingBreakdown, resolveProductPricing, roundMoney } from './ledger';
 import type {
   Affiliate,
   ApprovalStatus,
@@ -493,6 +493,11 @@ export async function saveProductByMerchantOrAdmin(params: {
   status?: ProductStatus;
   isActive?: boolean;
   rejectionReason?: string;
+  minSalePrice?: number;
+  maxCommission?: number;
+  platformFeeType?: 'fixed' | 'percent';
+  platformFeeValue?: number;
+  allowAffiliateCustomPrice?: boolean;
 }) {
   const pricing = calculatePricingBreakdown(
     params.salePrice,
@@ -535,6 +540,23 @@ export async function saveProductByMerchantOrAdmin(params: {
   if (params.videoUrl !== undefined) basePayload.videoUrl = clamp(params.videoUrl, 500);
   if (params.isAdmin && params.rejectionReason !== undefined) {
     basePayload.rejectionReason = clamp(params.rejectionReason, 400);
+  }
+  if (params.isAdmin) {
+    if (params.minSalePrice !== undefined && Number.isFinite(params.minSalePrice) && params.minSalePrice >= 0) {
+      basePayload.minSalePrice = roundMoney(params.minSalePrice);
+    }
+    if (params.maxCommission !== undefined && Number.isFinite(params.maxCommission) && params.maxCommission >= 0) {
+      basePayload.maxCommission = roundMoney(params.maxCommission);
+    }
+    if (params.platformFeeType === 'fixed' || params.platformFeeType === 'percent') {
+      basePayload.platformFeeType = params.platformFeeType;
+    }
+    if (params.platformFeeValue !== undefined && Number.isFinite(params.platformFeeValue) && params.platformFeeValue >= 0) {
+      basePayload.platformFeeValue = roundMoney(params.platformFeeValue);
+    }
+    if (typeof params.allowAffiliateCustomPrice === 'boolean') {
+      basePayload.allowAffiliateCustomPrice = params.allowAffiliateCustomPrice;
+    }
   }
 
   const batch = writeBatch(db);
@@ -649,18 +671,28 @@ export async function createAffiliateOrderAtomic(params: {
   address: string;
   paymentMethod: PaymentMethod;
   notes?: string;
+  customSalePrice?: number | null;
 }) {
   const qty = Math.max(1, Math.min(100, Math.floor(params.quantity)));
   if (params.product.stock < qty) {
     throw new Error('الكمية المطلوبة غير متوفرة في المخزون حالياً.');
   }
 
+  const pricing = resolveProductPricing(params.product, params.customSalePrice);
+  if (!pricing.isCustomPriceValid) {
+    throw new Error(pricing.validationError || 'سعر البيع المخصص غير صالح.');
+  }
+
   const orderRef = doc(collection(db, 'orders'));
   const orderId = orderRef.id;
   const orderNumber = makeOrderNumber();
 
-  const unitPrice = roundMoney(params.product.salePrice);
-  const unitAff = roundMoney(params.product.affiliateCommission);
+  const unitPrice = pricing.customPriceApplied
+    ? pricing.effectiveSalePrice
+    : roundMoney(params.product.salePrice);
+  const unitAff = pricing.customPriceApplied
+    ? pricing.expectedProfit
+    : roundMoney(params.product.affiliateCommission);
   const unitFee = roundMoney(params.product.platformFee);
   const unitNet = roundMoney(params.product.merchantNet);
 
@@ -673,7 +705,9 @@ export async function createAffiliateOrderAtomic(params: {
 
   const historyEntry: OrderStatusHistoryItem = {
     status: 'New',
-    note: 'تم تسجيل الطلب بواسطة المسوق',
+    note: pricing.customPriceApplied
+      ? `تم تسجيل الطلب بواسطة المسوق بسعر بيع مخصص (${unitPrice} ج.م)`
+      : 'تم تسجيل الطلب بواسطة المسوق',
     actorUid: params.affiliateUid,
     actorRole: params.actorRole,
     at: new Date().toISOString(),
@@ -712,8 +746,21 @@ export async function createAffiliateOrderAtomic(params: {
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
+  if (pricing.customPriceApplied) {
+    orderPayload.customPriceApplied = true;
+  }
   if (params.customerAltPhone?.trim()) orderPayload.customerAltPhone = clamp(params.customerAltPhone, 25);
   if (params.notes?.trim()) orderPayload.notes = clamp(params.notes, 500);
+  if (params.product.supplierId?.trim()) {
+    const unitSupplierCost = Number.isFinite(params.product.basePrice) && params.product.basePrice >= 0
+      ? params.product.basePrice
+      : 0;
+    orderPayload.supplierId = params.product.supplierId.trim().slice(0, 128);
+    orderPayload.supplierName = clamp(params.product.supplierName || params.product.merchantName, 120);
+    orderPayload.supplierCostPerUnitSnapshot = unitSupplierCost;
+    orderPayload.supplierCostSnapshot = roundMoney(unitSupplierCost * qty);
+    orderPayload.supplierDispatchStatus = 'not_sent';
+  }
 
   const batch = writeBatch(db);
   batch.set(orderRef, orderPayload);
@@ -923,6 +970,154 @@ export async function adminRecordPayment(params: {
     await batch.commit();
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `payments/${params.order.id}`);
+  }
+}
+
+export async function adminDispatchOrderToSupplier(params: {
+  order: MvOrder;
+  dispatchStatus: 'not_sent' | 'sent' | 'confirmed' | 'failed';
+  supplierOrderNumber?: string;
+  dispatchNote?: string;
+  courierName?: string;
+  trackingNumber?: string;
+  nextStatus?: OrderStatus;
+  actorUid: string;
+  actorEmail: string;
+}) {
+  const nowIso = new Date().toISOString();
+  const orderUpdate: Record<string, unknown> = {
+    supplierDispatchStatus: params.dispatchStatus,
+    supplierDispatchedAt: nowIso,
+    updatedAt: serverTimestamp(),
+  };
+  if (params.supplierOrderNumber !== undefined) {
+    orderUpdate.supplierOrderNumber = clamp(params.supplierOrderNumber, 80);
+  }
+  if (params.dispatchNote !== undefined) {
+    orderUpdate.supplierDispatchNote = clamp(params.dispatchNote, 400);
+  }
+  if (params.courierName !== undefined) {
+    orderUpdate.courierName = clamp(params.courierName, 100);
+  }
+  if (params.trackingNumber !== undefined) {
+    orderUpdate.trackingNumber = clamp(params.trackingNumber, 100);
+  }
+
+  const statusChanged = Boolean(params.nextStatus && params.nextStatus !== params.order.status);
+  const dispatchLabel =
+    params.dispatchStatus === 'confirmed'
+      ? 'مؤكد لدى المورد'
+      : params.dispatchStatus === 'sent'
+      ? 'تم الإرسال للمورد'
+      : params.dispatchStatus === 'failed'
+      ? 'فشل الإرسال للمورد'
+      : 'لم يُرسل بعد';
+
+  const historyNote = clamp(
+    `توريد المورد (${dispatchLabel})${params.supplierOrderNumber ? ` #${params.supplierOrderNumber.trim()}` : ''}${params.dispatchNote ? ` — ${params.dispatchNote.trim()}` : ''}`,
+    200
+  );
+  const nextHistory: OrderStatusHistoryItem[] = [
+    ...(params.order.statusHistory || []).slice(-23),
+    {
+      status: params.nextStatus || params.order.status,
+      note: historyNote,
+      actorUid: params.actorUid,
+      actorRole: 'admin',
+      at: nowIso,
+    },
+  ];
+  orderUpdate.statusHistory = nextHistory;
+  if (statusChanged && params.nextStatus) {
+    orderUpdate.status = params.nextStatus;
+  }
+
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'orders', params.order.id), orderUpdate);
+
+  const shouldUpdateShipment =
+    statusChanged || params.courierName !== undefined || params.trackingNumber !== undefined;
+  if (shouldUpdateShipment) {
+    const shipUpdate: Record<string, unknown> = {
+      updatedAt: serverTimestamp(),
+    };
+    if (statusChanged && params.nextStatus) {
+      shipUpdate.status = ORDER_TO_SHIPMENT_STATUS[params.nextStatus];
+    }
+    if (params.courierName !== undefined) shipUpdate.courierName = clamp(params.courierName, 100);
+    if (params.trackingNumber !== undefined) shipUpdate.trackingNumber = clamp(params.trackingNumber, 100);
+    batch.update(doc(db, 'shipments', params.order.id), shipUpdate);
+  }
+
+  appendAuditLog(
+    batch,
+    params.actorUid,
+    params.actorEmail,
+    'admin',
+    'supplier_order_dispatch',
+    'order',
+    params.order.id,
+    `#${params.order.orderNumber} — ${dispatchLabel}${params.supplierOrderNumber ? ` (مورد: ${clamp(params.supplierOrderNumber, 40)})` : ''}`
+  );
+
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `orders/${params.order.id}`);
+    throw err;
+  }
+}
+
+export async function adminRecordSupplierSettlement(params: {
+  supplierId: string;
+  supplierName: string;
+  grossSales: number;
+  affiliateCommissions: number;
+  platformFees: number;
+  shippingDeductions: number;
+  netAmount: number;
+  reference: string;
+  note: string;
+  status: 'pending' | 'paid';
+  adminUid: string;
+  adminEmail: string;
+}) {
+  const ref = doc(collection(db, 'settlements'));
+  const net = roundMoney(Math.max(0, params.netAmount));
+  const batch = writeBatch(db);
+  batch.set(ref, {
+    partyType: 'supplier',
+    partyId: clamp(params.supplierId, 128),
+    partyUid: clamp(params.adminUid, 128),
+    partyName: clamp(params.supplierName, 120),
+    grossSales: roundMoney(Math.max(0, params.grossSales)),
+    affiliateCommissions: roundMoney(Math.max(0, params.affiliateCommissions)),
+    platformFees: roundMoney(Math.max(0, params.platformFees)),
+    shippingDeductions: roundMoney(Math.max(0, params.shippingDeductions)),
+    netAmount: net,
+    reference: clamp(params.reference, 120),
+    note: clamp(params.note, 500),
+    status: params.status,
+    createdByUid: clamp(params.adminUid, 128),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  appendAuditLog(
+    batch,
+    params.adminUid,
+    params.adminEmail,
+    'admin',
+    'supplier_settlement_recorded',
+    'settlement',
+    ref.id,
+    `تسوية مورد "${clamp(params.supplierName, 60)}" — ${net} ج.م (${params.status})`
+  );
+  try {
+    await batch.commit();
+    return ref.id;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `settlements/${ref.id}`);
+    throw err;
   }
 }
 

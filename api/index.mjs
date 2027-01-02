@@ -1,11 +1,6 @@
 // server/apiApp.ts
 import express from "express";
-
-// server/memoAiRouter.ts
-import { Router } from "express";
-import { initializeApp, getApps } from "firebase-admin/app";
-import { getAuth } from "firebase-admin/auth";
-import { GoogleGenAI } from "@google/genai";
+import { getApps as getApps4 } from "firebase-admin/app";
 
 // server/firebaseConfig.ts
 import fs from "node:fs";
@@ -57,6 +52,10 @@ var FIRESTORE_DATABASE_ID = resolved.firestoreDatabaseId || "(default)";
 var FIRESTORE_REST_BASE = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/${FIRESTORE_DATABASE_ID}/documents`;
 
 // server/memoAiRouter.ts
+import { Router } from "express";
+import { initializeApp, getApps } from "firebase-admin/app";
+import { getAuth } from "firebase-admin/auth";
+import { GoogleGenAI } from "@google/genai";
 var ROOT_ADMIN_EMAIL = "ahmedahmedbn949@gmail.com";
 var ALLOWED_MODELS = ["gemini-helium", "gemini-4-hydrogen", "gemini-3.5-flash-lite"];
 if (!getApps().length) {
@@ -140,10 +139,133 @@ var serverUsageLedger = /* @__PURE__ */ new Map();
 var inFlightRequestsByUid = /* @__PURE__ */ new Map();
 var processedRequestIds = /* @__PURE__ */ new Map();
 var REQUEST_ID_TTL_MS = 10 * 60 * 1e3;
+function getGeminiApiKey() {
+  const raw = process.env.GEMINI_API_KEY;
+  if (typeof raw !== "string") return "";
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === "MY_GEMINI_API_KEY") return "";
+  return trimmed;
+}
 function sanitizeSecretText(raw, secret) {
   let text = String(raw || "").replace(/\s+/g, " ");
-  if (secret) text = text.replaceAll(secret, "[REDACTED]");
-  return text.replace(/AIza[0-9A-Za-z_-]{20,}/g, "[REDACTED]").replace(/Bearer\s+[A-Za-z0-9._-]+/gi, "Bearer [REDACTED]").replace(/(x-goog-api-key["']?\s*[:=]\s*["']?)[^\s"',}]+/gi, "$1[REDACTED]").slice(0, 260);
+  const trimmedSecret = typeof secret === "string" ? secret.trim() : "";
+  if (trimmedSecret) text = text.replaceAll(trimmedSecret, "[REDACTED]");
+  return text.replace(/AIza[0-9A-Za-z_-]{20,}/g, "[REDACTED]").replace(/Bearer\s+[A-Za-z0-9._-]+/gi, "Bearer [REDACTED]").replace(/(x-goog-api-key["']?\s*[:=]\s*["']?)[^\s"',}]+/gi, "$1[REDACTED]").replace(/([?&](?:key|api_key|apiKey)=)[^&\s"']+/gi, "$1[REDACTED]").slice(0, 260);
+}
+function extractInteractionText(interaction) {
+  if (typeof interaction?.output_text === "string" && interaction.output_text.trim()) {
+    return interaction.output_text.trim();
+  }
+  const steps = Array.isArray(interaction?.steps) ? interaction.steps : [];
+  const parts = [];
+  for (const step of steps) {
+    if (step?.type !== "model_output") continue;
+    const content = Array.isArray(step?.content) ? step.content : [];
+    for (const block of content) {
+      if (block?.type === "text" && typeof block?.text === "string" && block.text) {
+        parts.push(block.text);
+      }
+    }
+  }
+  return parts.join("").trim();
+}
+function classifyGeminiUpstreamError(err, model, apiKey) {
+  const rawStatus = Number(err?.status || err?.statusCode || 0);
+  const rawBodyStr = typeof err?.body === "string" ? err.body : "";
+  let parsedBodyHints = "";
+  if (rawBodyStr) {
+    try {
+      const parsed = JSON.parse(rawBodyStr);
+      const first = Array.isArray(parsed) ? parsed[0] : parsed;
+      const errObj = first?.error || first;
+      const reasons = Array.isArray(errObj?.details) ? errObj.details.map((d) => d?.reason).filter((r) => typeof r === "string") : [];
+      parsedBodyHints = [errObj?.status, errObj?.message, ...reasons].filter(Boolean).join(" ");
+    } catch {
+      parsedBodyHints = rawBodyStr.slice(0, 500);
+    }
+  }
+  const sanitizedUpstreamMsg = sanitizeSecretText(
+    parsedBodyHints || err?.message || err?.cause?.message || String(err || ""),
+    apiKey
+  );
+  const combined = `${String(err?.code || "")} ${sanitizedUpstreamMsg} ${sanitizeSecretText(err?.message || "", apiKey)}`;
+  const isTimeout = err?.name === "AbortError" || err?.name === "TimeoutError" || /TIMEOUT|ETIMEDOUT|aborted/i.test(combined);
+  const isMethodError = rawStatus === 405;
+  const isInvalidKey = rawStatus === 401 || rawStatus === 403 || /API_KEY_INVALID|API key not valid|API key expired|PERMISSION_DENIED|UNAUTHENTICATED|invalid api key|invalid_api_key/i.test(combined);
+  const isQuotaExceeded = rawStatus === 429 || /RESOURCE_EXHAUSTED|quota exceeded|rate.?limit|too many requests/i.test(combined);
+  const isModelError = rawStatus === 404 || /NOT_FOUND|model .* not found/i.test(combined);
+  const isBadRequest = rawStatus === 400;
+  const isNetworkError = isTimeout || /ENOTFOUND|ECONNRESET|ECONNREFUSED|EAI_AGAIN|fetch failed|network|socket hang up/i.test(combined);
+  if (isMethodError) {
+    return {
+      httpStatus: 405,
+      errorCode: "method_not_allowed",
+      errorCategory: "method_not_allowed",
+      message: "\u0631\u0641\u0636 \u0645\u0632\u0648\u062F Gemini \u0637\u0631\u064A\u0642\u0629 \u0627\u0644\u0637\u0644\u0628 (HTTP 405 \u2013 Method Not Allowed).",
+      sanitizedUpstreamMsg
+    };
+  }
+  if (isInvalidKey) {
+    return {
+      httpStatus: rawStatus === 403 ? 403 : 401,
+      errorCode: "api_key_invalid",
+      errorCategory: "auth",
+      message: "\u0645\u0641\u062A\u0627\u062D Gemini API (GEMINI_API_KEY) \u063A\u064A\u0631 \u0635\u0627\u0644\u062D \u0623\u0648 \u0645\u0646\u062A\u0647\u064A \u0627\u0644\u0635\u0644\u0627\u062D\u064A\u0629 \u0623\u0648 \u0644\u0627 \u064A\u0645\u0644\u0643 \u0635\u0644\u0627\u062D\u064A\u0629 \u0627\u0644\u0648\u0635\u0648\u0644 \u0625\u0644\u0649 Gemini API. \u062A\u062D\u0642\u0642 \u0645\u0646 \u0627\u0644\u0645\u0641\u062A\u0627\u062D \u0641\u064A \u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0627\u0644\u0628\u064A\u0626\u0629 \u0639\u0644\u0649 Vercel \u062B\u0645 \u0623\u0639\u062F \u0627\u0644\u0646\u0634\u0631.",
+      sanitizedUpstreamMsg
+    };
+  }
+  if (isQuotaExceeded) {
+    return {
+      httpStatus: 429,
+      errorCode: "quota_exceeded",
+      errorCategory: "provider",
+      message: "\u062A\u0645 \u062A\u062C\u0627\u0648\u0632 \u0627\u0644\u062D\u0635\u0629 \u0627\u0644\u0645\u0633\u0645\u0648\u062D \u0628\u0647\u0627 (Quota / Rate Limit) \u0644\u0645\u0641\u062A\u0627\u062D Gemini API (HTTP 429). \u0627\u0646\u062A\u0638\u0631 \u0642\u0644\u064A\u0644\u0627\u064B \u0623\u0648 \u0631\u0627\u062C\u0639 \u0628\u0627\u0642\u0629 \u0627\u0644\u0641\u0648\u062A\u0631\u0629 \u0648\u0627\u0644\u062D\u0635\u0629 \u0641\u064A Google AI Studio.",
+      sanitizedUpstreamMsg
+    };
+  }
+  if (isModelError) {
+    return {
+      httpStatus: 404,
+      errorCode: "model_not_found",
+      errorCategory: "provider",
+      message: `\u0627\u0644\u0646\u0645\u0648\u0630\u062C ${model} \u063A\u064A\u0631 \u0645\u062A\u0627\u062D \u062D\u0627\u0644\u064A\u0627\u064B \u0644\u062F\u0649 Gemini API (HTTP 404).`,
+      sanitizedUpstreamMsg
+    };
+  }
+  if (isBadRequest) {
+    return {
+      httpStatus: 400,
+      errorCode: "provider_bad_request",
+      errorCategory: "provider",
+      message: `\u0631\u0641\u0636 \u0645\u0632\u0648\u062F Gemini \u0645\u0639\u0644\u0645\u0627\u062A \u0627\u0644\u0637\u0644\u0628 \u0639\u0644\u0649 \u0627\u0644\u0646\u0645\u0648\u0630\u062C ${model} (HTTP 400). \u062A\u0623\u0643\u062F \u0645\u0646 \u0635\u062D\u0629 \u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0627\u0644\u0646\u0645\u0648\u0630\u062C \u0648\u0627\u0644\u0645\u0641\u062A\u0627\u062D.`,
+      sanitizedUpstreamMsg
+    };
+  }
+  if (isTimeout) {
+    return {
+      httpStatus: 504,
+      errorCode: "timeout",
+      errorCategory: "connection",
+      message: "\u0627\u0646\u062A\u0647\u062A \u0645\u0647\u0644\u0629 \u0627\u0644\u0627\u062A\u0635\u0627\u0644 \u0628\u062E\u062F\u0645\u0629 Gemini API \u0642\u0628\u0644 \u0648\u0635\u0648\u0644 \u0627\u0644\u0631\u062F. \u064A\u0631\u062C\u0649 \u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631 \u0628\u0639\u062F \u0644\u062D\u0638\u0627\u062A.",
+      sanitizedUpstreamMsg
+    };
+  }
+  if (isNetworkError) {
+    return {
+      httpStatus: 502,
+      errorCode: "connection_failed",
+      errorCategory: "connection",
+      message: "\u0641\u0634\u0644 \u0627\u0644\u0627\u062A\u0635\u0627\u0644 \u0628\u062E\u0648\u0627\u062F\u0645 Gemini API \u0645\u0646 \u0627\u0644\u062E\u0627\u062F\u0645. \u062A\u062D\u0642\u0642 \u0645\u0646 \u0627\u0644\u0634\u0628\u0643\u0629 \u0648\u062D\u0627\u0644\u0629 \u062E\u062F\u0645\u0629 Google Gemini \u062B\u0645 \u0623\u0639\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629.",
+      sanitizedUpstreamMsg
+    };
+  }
+  return {
+    httpStatus: rawStatus >= 400 && rawStatus < 600 ? rawStatus : 500,
+    errorCode: rawStatus ? `http_${rawStatus}` : "connection_failed",
+    errorCategory: "connection",
+    message: "\u0641\u0634\u0644 \u0627\u0644\u0627\u062A\u0635\u0627\u0644 \u0628\u062E\u062F\u0645\u0629 Gemini API \u062D\u0627\u0644\u064A\u0627\u064B. \u064A\u0631\u062C\u0649 \u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629.",
+    sanitizedUpstreamMsg
+  };
 }
 function cleanupExpiredRequestIds() {
   const now = Date.now();
@@ -691,7 +813,7 @@ memoAiRouter.get("/context", async (req, res) => {
     const { planId, plan, status: subscriptionStatus, expiresAt } = resolveEffectivePlan(config, subDoc);
     const usage = getEffectiveUsage(authUser.uid, usageDoc);
     const enabledForRole = isRoleEnabled(config, role);
-    const hasApiKey = Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== "MY_GEMINI_API_KEY");
+    const hasApiKey = Boolean(getGeminiApiKey());
     console.info("[Memo AI] /context ok", { role, planId, model: config.model, latencyMs: Date.now() - startedAt });
     res.json({
       user: {
@@ -735,11 +857,11 @@ memoAiRouter.get("/context", async (req, res) => {
 memoAiRouter.post("/chat", async (req, res) => {
   const authUser = await authenticateRequest(req, res);
   if (!authUser) return;
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey || apiKey === "MY_GEMINI_API_KEY") {
+  const apiKey = getGeminiApiKey();
+  if (!apiKey) {
     res.status(503).json({
       error: "api_key_missing",
-      message: "\u0645\u0641\u062A\u0627\u062D \u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064A \u063A\u064A\u0631 \u0645\u0641\u0639\u0651\u0644 \u062D\u0627\u0644\u064A\u0627\u064B \u0641\u064A \u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0627\u0644\u062E\u0627\u062F\u0645. \u064A\u0631\u062C\u0649 \u0645\u0646 \u0645\u0633\u0624\u0648\u0644 \u0627\u0644\u0645\u0646\u0635\u0629 \u0625\u0636\u0627\u0641\u062A\u0647 \u0641\u064A \u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0627\u0644\u0623\u0633\u0631\u0627\u0631 (Secrets)."
+      message: "\u0645\u0641\u062A\u0627\u062D Gemini API (GEMINI_API_KEY) \u063A\u064A\u0631 \u0645\u0647\u064A\u0623 \u0641\u064A \u0645\u062A\u063A\u064A\u0631\u0627\u062A \u0627\u0644\u0628\u064A\u0626\u0629 \u0639\u0644\u0649 \u0627\u0644\u062E\u0627\u062F\u0645 (Vercel Environment Variables / Secrets). \u0644\u0646 \u062A\u0639\u0645\u0644 \u0627\u0644\u0631\u062F\u0648\u062F \u062D\u062A\u0649 \u062A\u062A\u0645 \u0625\u0636\u0627\u0641\u062A\u0647 \u0648\u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0646\u0634\u0631."
     });
     return;
   }
@@ -781,6 +903,7 @@ memoAiRouter.post("/chat", async (req, res) => {
       mime_type: attachment.mimeType
     };
   }
+  let activeModel = DEFAULT_CONFIG.model;
   try {
     const [{ role, displayName, merchant, affiliate }, rawConfig, subDoc, usageDoc] = await Promise.all([
       detectRoleAndProfiles(authUser),
@@ -789,6 +912,7 @@ memoAiRouter.post("/chat", async (req, res) => {
       fsGetDoc(`memo_ai_usage/${authUser.uid}`, authUser.idToken)
     ]);
     const config = mergeConfig(rawConfig);
+    activeModel = config.model;
     if (!config.enabled) {
       res.status(403).json({
         error: "service_disabled",
@@ -888,9 +1012,12 @@ data: ${JSON.stringify(data)}
       if (deltaText) {
         fullText += deltaText;
         sendEvent("delta", { text: deltaText });
-      } else if (chunk?.event_type === "interaction.completed" && !fullText && typeof chunk?.interaction?.output_text === "string" && chunk.interaction.output_text.trim()) {
-        fullText = chunk.interaction.output_text;
-        sendEvent("delta", { text: fullText });
+      } else if (chunk?.event_type === "interaction.completed" && !fullText) {
+        const fallbackText = extractInteractionText(chunk?.interaction);
+        if (fallbackText) {
+          fullText = fallbackText;
+          sendEvent("delta", { text: fullText });
+        }
       }
     }
     if (clientClosed) {
@@ -922,28 +1049,19 @@ data: ${JSON.stringify(data)}
     console.info("[Memo AI] /chat ok", { role, planId, model: config.model, replyChars: fullText.length });
     res.end();
   } catch (err) {
-    const status = Number(err?.status || err?.statusCode || err?.code || 500);
+    const classified = classifyGeminiUpstreamError(err, activeModel, apiKey);
     console.error("[Memo AI] /chat error:", {
-      status,
-      message: sanitizeSecretText(err?.message || err?.cause?.message || String(err), apiKey) || "unknown"
+      status: classified.httpStatus,
+      errorCode: classified.errorCode,
+      errorCategory: classified.errorCategory,
+      message: classified.sanitizedUpstreamMsg || "unknown"
     });
-    let code = "upstream_error";
-    let msg = "\u062D\u062F\u062B \u062E\u0637\u0623 \u0623\u062B\u0646\u0627\u0621 \u0627\u0644\u0627\u062A\u0635\u0627\u0644 \u0628\u062E\u062F\u0645\u0629 Memo AI. \u0644\u0645 \u064A\u062A\u0645 \u062E\u0635\u0645 \u0623\u064A \u0631\u0633\u0627\u0644\u0629 \u0645\u0646 \u0631\u0635\u064A\u062F\u0643\u060C \u062D\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649.";
-    if (status === 403 || status === 400) {
-      code = "provider_auth_error";
-      msg = "\u062A\u0639\u0630\u0631 \u0627\u0644\u062A\u062D\u0642\u0642 \u0645\u0646 \u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0645\u0632\u0648\u062F \u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064A (Gemini). \u064A\u0631\u062C\u0649 \u0645\u0631\u0627\u062C\u0639\u0629 \u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0627\u0644\u062E\u0627\u062F\u0645 (Secrets) \u0645\u0646 \u0627\u0644\u0625\u062F\u0627\u0631\u0629.";
-    } else if (status === 404) {
-      code = "model_not_found";
-      msg = "\u0627\u0644\u0646\u0645\u0648\u0630\u062C \u0627\u0644\u0645\u062D\u062F\u062F \u063A\u064A\u0631 \u0645\u062A\u0627\u062D \u062D\u0627\u0644\u064A\u0627\u064B. \u064A\u0631\u062C\u0649 \u0645\u0646 \u0627\u0644\u0625\u062F\u0627\u0631\u0629 \u0627\u062E\u062A\u064A\u0627\u0631 \u0646\u0645\u0648\u0630\u062C \u0622\u062E\u0631 \u0645\u0646 \u0644\u0648\u062D\u0629 Memo AI.";
-    } else if (status === 429) {
-      code = "provider_rate_limit";
-      msg = "\u062A\u0645 \u0627\u0644\u0648\u0635\u0648\u0644 \u0645\u0624\u0642\u062A\u0627\u064B \u0644\u062D\u062F \u0627\u0644\u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u0644\u062F\u0649 \u0645\u0632\u0648\u062F \u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064A. \u0627\u0646\u062A\u0638\u0631 \u0642\u0644\u064A\u0644\u0627\u064B \u062B\u0645 \u0623\u0639\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629.";
-    }
+    const msg = classified.errorCode === "api_key_invalid" ? "\u062A\u0639\u0630\u0631 \u0627\u0644\u062A\u062D\u0642\u0642 \u0645\u0646 \u0645\u0641\u062A\u0627\u062D Gemini API (GEMINI_API_KEY) \u0639\u0644\u0649 \u0627\u0644\u062E\u0627\u062F\u0645. \u064A\u0631\u062C\u0649 \u0645\u0631\u0627\u062C\u0639\u0629 \u0635\u0644\u0627\u062D\u064A\u0629 \u0627\u0644\u0645\u0641\u062A\u0627\u062D \u0641\u064A Vercel." : classified.errorCode === "quota_exceeded" ? "\u062A\u0645 \u062A\u062C\u0627\u0648\u0632 \u062D\u0635\u0629 Gemini API \u0645\u0624\u0642\u062A\u0627\u064B (HTTP 429). \u0644\u0645 \u064A\u062A\u0645 \u062E\u0635\u0645 \u0623\u064A \u0631\u0633\u0627\u0644\u0629 \u0645\u0646 \u0631\u0635\u064A\u062F\u0643\u060C \u0627\u0646\u062A\u0638\u0631 \u0642\u0644\u064A\u0644\u0627\u064B \u062B\u0645 \u0623\u0639\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629." : classified.errorCode === "model_not_found" ? "\u0627\u0644\u0646\u0645\u0648\u0630\u062C \u0627\u0644\u0645\u062D\u062F\u062F \u063A\u064A\u0631 \u0645\u062A\u0627\u062D \u062D\u0627\u0644\u064A\u0627\u064B. \u064A\u0631\u062C\u0649 \u0645\u0646 \u0627\u0644\u0625\u062F\u0627\u0631\u0629 \u0627\u062E\u062A\u064A\u0627\u0631 \u0646\u0645\u0648\u0630\u062C \u0622\u062E\u0631 \u0645\u0646 \u0644\u0648\u062D\u0629 Memo AI." : "\u062D\u062F\u062B \u062E\u0637\u0623 \u0623\u062B\u0646\u0627\u0621 \u0627\u0644\u0627\u062A\u0635\u0627\u0644 \u0628\u062E\u062F\u0645\u0629 Memo AI. \u0644\u0645 \u064A\u062A\u0645 \u062E\u0635\u0645 \u0623\u064A \u0631\u0633\u0627\u0644\u0629 \u0645\u0646 \u0631\u0635\u064A\u062F\u0643\u060C \u062D\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649.";
     if (!res.headersSent) {
-      res.status(status >= 400 && status < 600 ? status : 500).json({ error: code, message: msg });
+      res.status(classified.httpStatus).json({ error: classified.errorCode, message: msg });
     } else {
       res.write(`event: error
-data: ${JSON.stringify({ code, message: msg })}
+data: ${JSON.stringify({ code: classified.errorCode, message: msg })}
 
 `);
       res.end();
@@ -971,8 +1089,8 @@ memoAiRouter.post("/admin/test-connection", async (req, res) => {
     });
     return;
   }
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey || apiKey === "MY_GEMINI_API_KEY") {
+  const apiKey = getGeminiApiKey();
+  if (!apiKey) {
     res.status(503).json({
       ok: false,
       errorCode: "api_key_missing",
@@ -980,30 +1098,42 @@ memoAiRouter.post("/admin/test-connection", async (req, res) => {
       endpoint,
       method: "POST",
       protocol: "interactions_rest",
-      message: "\u0645\u0641\u062A\u0627\u062D GEMINI_API_KEY \u063A\u064A\u0631 \u0645\u0636\u0628\u0648\u0637 \u0641\u064A Settings > Secrets."
+      message: "\u0645\u0641\u062A\u0627\u062D GEMINI_API_KEY \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F \u0641\u064A \u0645\u062A\u063A\u064A\u0631\u0627\u062A \u0627\u0644\u0628\u064A\u0626\u0629 \u0639\u0644\u0649 \u0627\u0644\u062E\u0627\u062F\u0645. \u0623\u0636\u0641 GEMINI_API_KEY \u0645\u0646 \u0644\u0648\u062D\u0629 Vercel (Settings \u2192 Environment Variables) \u062B\u0645 \u0623\u0639\u062F \u0627\u0644\u0646\u0634\u0631 (Redeploy)."
     });
     return;
   }
   const rawModel = typeof req.body?.model === "string" ? req.body.model : "gemini-helium";
   const model = normalizeModel(rawModel);
   const startedAt = Date.now();
+  const timeoutMs = 25e3;
+  let timer;
   try {
     const ai = new GoogleGenAI({
       apiKey,
       httpOptions: { headers: { "User-Agent": "aistudio-build" } }
     });
-    const interaction = await createStreamWithRetry(
-      ai,
-      {
-        model,
-        input: "\u0631\u062F \u0628\u0643\u0644\u0645\u0629 \u0648\u0627\u062D\u062F\u0629 \u0641\u0642\u0637: \u0645\u062A\u0635\u0644",
-        store: false,
-        generation_config: { thinking_level: getThinkingLevelForModel(model) }
-      },
-      1
-    );
+    const timeoutPromise = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        const timeoutErr = new Error("Gemini connection test timed out");
+        timeoutErr.name = "TimeoutError";
+        reject(timeoutErr);
+      }, timeoutMs);
+    });
+    const interaction = await Promise.race([
+      createStreamWithRetry(
+        ai,
+        {
+          model,
+          input: "\u0631\u062F \u0628\u0643\u0644\u0645\u0629 \u0648\u0627\u062D\u062F\u0629 \u0641\u0642\u0637: \u0645\u062A\u0635\u0644",
+          store: false,
+          generation_config: { thinking_level: getThinkingLevelForModel(model) }
+        },
+        0
+      ),
+      timeoutPromise
+    ]);
     const latencyMs = Date.now() - startedAt;
-    const sample = (interaction?.output_text || "").trim().slice(0, 80);
+    const sample = extractInteractionText(interaction).slice(0, 80);
     if (!sample) {
       res.status(502).json({
         ok: false,
@@ -1030,32 +1160,28 @@ memoAiRouter.post("/admin/test-connection", async (req, res) => {
       message: `\u0627\u062A\u0635\u0627\u0644 Gemini API (Interactions REST) \u0646\u0627\u062C\u062D \u0639\u0644\u0649 \u0646\u0645\u0648\u0630\u062C ${model} \u062E\u0644\u0627\u0644 ${(latencyMs / 1e3).toFixed(1)} \u062B\u0627\u0646\u064A\u0629.`
     });
   } catch (err) {
-    const status = Number(err?.status || err?.statusCode || err?.code || 500);
-    const isMethodError = status === 405;
-    const isAuthError = status === 401 || status === 403 || status === 400;
-    const isRateLimit = status === 429;
-    const isModelError = status === 404;
-    const errorCategory = isMethodError ? "method_not_allowed" : isAuthError ? "auth" : isRateLimit || isModelError ? "provider" : "connection";
-    const message = isMethodError ? "\u0631\u0641\u0636 \u0645\u0632\u0648\u062F Gemini \u0637\u0631\u064A\u0642\u0629 \u0627\u0644\u0637\u0644\u0628 (HTTP 405 \u2013 Method Not Allowed)." : isAuthError ? "\u062A\u0639\u0630\u0631 \u0627\u0644\u062A\u062D\u0642\u0642 \u0645\u0646 GEMINI_API_KEY \u0641\u064A Settings > Secrets (\u062E\u0637\u0623 \u0645\u0635\u0627\u062F\u0642\u0629)." : isRateLimit ? "\u062A\u0645 \u0627\u0644\u0648\u0635\u0648\u0644 \u0645\u0624\u0642\u062A\u0627\u064B \u0644\u062D\u062F \u0627\u0644\u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u0644\u062F\u0649 Gemini (HTTP 429)." : isModelError ? `\u0627\u0644\u0646\u0645\u0648\u0630\u062C ${model} \u063A\u064A\u0631 \u0645\u062A\u0627\u062D \u062D\u0627\u0644\u064A\u0627\u064B \u0644\u062F\u0649 Gemini API (HTTP 404).` : "\u0641\u0634\u0644 \u0627\u0644\u0627\u062A\u0635\u0627\u0644 \u0628\u062E\u062F\u0645\u0629 Gemini API \u062D\u0627\u0644\u064A\u0627\u064B.";
-    const sanitizedUpstreamMsg = sanitizeSecretText(err?.message || err?.cause?.message || "", apiKey);
+    const classified = classifyGeminiUpstreamError(err, model, apiKey);
     console.error("[Memo AI] /admin/test-connection error:", {
-      status,
-      errorCategory,
+      status: classified.httpStatus,
+      errorCode: classified.errorCode,
+      errorCategory: classified.errorCategory,
       model,
       upstreamEndpoint: "https://generativelanguage.googleapis.com/v1beta/interactions",
-      upstreamMessage: sanitizedUpstreamMsg || "unknown"
+      upstreamMessage: classified.sanitizedUpstreamMsg || "unknown"
     });
-    res.status(status >= 400 && status < 600 ? status : 500).json({
+    res.status(classified.httpStatus).json({
       ok: false,
       model,
       latencyMs: Date.now() - startedAt,
-      errorCode: isMethodError ? "method_not_allowed" : `http_${status}`,
-      errorCategory,
+      errorCode: classified.errorCode,
+      errorCategory: classified.errorCategory,
       endpoint,
       method: "POST",
       protocol: "interactions_rest",
-      message
+      message: classified.message
     });
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 });
 memoAiRouter.all("/admin/test-connection", (req, res) => {
@@ -2284,9 +2410,13 @@ function createApiApp() {
     next(err);
   });
   app.get("/api/health", (_req, res) => {
-    res.json({
-      ok: true,
-      geminiConfigured: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== "MY_GEMINI_API_KEY")
+    const firebaseAdminInitialized = getApps4().length > 0;
+    res.status(firebaseAdminInitialized ? 200 : 500).json({
+      ok: firebaseAdminInitialized,
+      runtime: process.version,
+      firebaseAdminInitialized,
+      firebaseProjectId: FIREBASE_PROJECT_ID,
+      geminiConfigured: Boolean(getGeminiApiKey())
     });
   });
   app.use("/api/memo-ai/payments", paymobRouter);
@@ -2300,7 +2430,8 @@ function createApiApp() {
   });
   app.use("/api", (err, req, res, _next) => {
     const rawMsg = String(err?.message || err);
-    const safeMsg = (process.env.GEMINI_API_KEY ? rawMsg.replaceAll(process.env.GEMINI_API_KEY, "[REDACTED]") : rawMsg).replace(/AIza[0-9A-Za-z_-]{20,}/g, "[REDACTED]").replace(/Bearer\s+[A-Za-z0-9._-]+/gi, "Bearer [REDACTED]").slice(0, 200);
+    const activeGeminiKey = getGeminiApiKey();
+    const safeMsg = (activeGeminiKey ? rawMsg.replaceAll(activeGeminiKey, "[REDACTED]") : rawMsg).replace(/AIza[0-9A-Za-z_-]{20,}/g, "[REDACTED]").replace(/Bearer\s+[A-Za-z0-9._-]+/gi, "Bearer [REDACTED]").replace(/([?&](?:key|api_key|apiKey)=)[^&\s"']+/gi, "$1[REDACTED]").slice(0, 200);
     console.error("[API] unhandled error:", {
       method: req.method,
       path: req.path,

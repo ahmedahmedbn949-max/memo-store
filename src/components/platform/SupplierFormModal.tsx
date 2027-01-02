@@ -3,6 +3,7 @@ import { Eye, EyeOff, Lock, Save, ShieldCheck, X } from 'lucide-react';
 import {
   AUTH_TYPE_LABELS,
   DEFAULT_ADAPTER_META,
+  ORDER_DISPATCH_METHOD_LABELS,
   SUPPLIER_STATUS_LABELS,
   SUPPLIER_TYPE_LABELS,
   SYNC_METHOD_LABELS,
@@ -10,6 +11,7 @@ import {
   type SupplierAdapterKey,
   type SupplierAuthType,
   type SupplierIntegrationRecord,
+  type SupplierOrderDispatchMethod,
   type SupplierRecord,
   type SupplierStatus,
   type SupplierSyncMethod,
@@ -52,6 +54,12 @@ export function SupplierFormModal({
   const [status, setStatus] = useState<SupplierStatus>('active');
   const [syncMethod, setSyncMethod] = useState<SupplierSyncMethod>('api_pull');
   const [defaultMarginPercent, setDefaultMarginPercent] = useState('25');
+  const [productCategories, setProductCategories] = useState('');
+  const [deliveryAreas, setDeliveryAreas] = useState('');
+  const [wholesalePricingNote, setWholesalePricingNote] = useState('');
+  const [defaultShippingCost, setDefaultShippingCost] = useState('65');
+  const [returnPolicyAr, setReturnPolicyAr] = useState('');
+  const [orderDispatchMethod, setOrderDispatchMethod] = useState<SupplierOrderDispatchMethod>('manual');
 
   // Connection & Integration (non-secret metadata stored in Firestore)
   const [apiBaseUrl, setApiBaseUrl] = useState('');
@@ -92,6 +100,14 @@ export function SupplierFormModal({
       setStatus(supplier.status);
       setSyncMethod(supplier.syncMethod);
       setDefaultMarginPercent(String(supplier.defaultMarginPercent ?? 25));
+      setProductCategories(supplier.productCategories || '');
+      setDeliveryAreas(supplier.deliveryAreas || '');
+      setWholesalePricingNote(supplier.wholesalePricingNote || '');
+      setDefaultShippingCost(
+        typeof supplier.defaultShippingCost === 'number' ? String(supplier.defaultShippingCost) : '65'
+      );
+      setReturnPolicyAr(supplier.returnPolicyAr || '');
+      setOrderDispatchMethod(supplier.orderDispatchMethod || 'manual');
 
       setApiBaseUrl(integration?.apiBaseUrl || supplier.apiBaseUrl || '');
       setProductsEndpoint(integration?.productsEndpoint || meta.defaultEndpoint || '/products');
@@ -109,6 +125,12 @@ export function SupplierFormModal({
       setContactEmail('');
       setWebsiteUrl('');
       setLogoUrl('');
+      setProductCategories('');
+      setDeliveryAreas('');
+      setWholesalePricingNote('');
+      setDefaultShippingCost('65');
+      setReturnPolicyAr('');
+      setOrderDispatchMethod('manual');
       setSupplierType('taager');
       setAdapterKey('taager');
       setStatus('active');
@@ -183,6 +205,7 @@ export function SupplierFormModal({
     }
 
     try {
+      const shippingCostVal = Number(defaultShippingCost);
       await onSubmit({
         supplierId: supplier?.id,
         name: name.trim(),
@@ -192,6 +215,12 @@ export function SupplierFormModal({
         contactEmail: contactEmail.trim(),
         websiteUrl: websiteUrl.trim(),
         logoUrl: logoUrl.trim(),
+        productCategories: productCategories.trim(),
+        deliveryAreas: deliveryAreas.trim(),
+        wholesalePricingNote: wholesalePricingNote.trim(),
+        defaultShippingCost: Number.isFinite(shippingCostVal) && shippingCostVal >= 0 ? Math.min(5000, shippingCostVal) : 0,
+        returnPolicyAr: returnPolicyAr.trim(),
+        orderDispatchMethod,
         supplierType,
         adapterKey,
         status,
@@ -412,6 +441,86 @@ export function SupplierFormModal({
                 />
                 <span>اعتماد المنتجات تلقائياً عند الاستيراد (غير موصى به)</span>
               </label>
+            </div>
+
+            <div className="sm:col-span-2 pt-2 border-t border-[#E7EAF3]">
+              <p className="text-xs font-extrabold text-[#20254A]">بيانات التوريد والشحن والطلبات</p>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#26324B] mb-1.5">أقسام المنتجات</label>
+              <input
+                type="text"
+                maxLength={300}
+                value={productCategories}
+                onChange={(e) => setProductCategories(e.target.value)}
+                placeholder="مثال: إلكترونيات، أجهزة منزلية، عطور"
+                className={inputCls}
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#26324B] mb-1.5">مناطق التوصيل</label>
+              <input
+                type="text"
+                maxLength={400}
+                value={deliveryAreas}
+                onChange={(e) => setDeliveryAreas(e.target.value)}
+                placeholder="مثال: جميع محافظات مصر أو القاهرة والجيزة"
+                className={inputCls}
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#26324B] mb-1.5">تكلفة الشحن الافتراضية (ج.م)</label>
+              <input
+                type="number"
+                min={0}
+                max={5000}
+                step="1"
+                value={defaultShippingCost}
+                onChange={(e) => setDefaultShippingCost(e.target.value)}
+                className={`${inputCls} font-mono-num`}
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#26324B] mb-1.5">طريقة إرسال الطلبات للمورد</label>
+              <select
+                value={orderDispatchMethod}
+                onChange={(e) => setOrderDispatchMethod(e.target.value as SupplierOrderDispatchMethod)}
+                className={inputCls}
+              >
+                {(Object.keys(ORDER_DISPATCH_METHOD_LABELS) as SupplierOrderDispatchMethod[]).map((k) => (
+                  <option key={k} value={k}>
+                    {ORDER_DISPATCH_METHOD_LABELS[k]}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-bold text-[#26324B] mb-1.5">سياسة أسعار الجملة / ملاحظات التسعير</label>
+              <textarea
+                rows={2}
+                maxLength={600}
+                value={wholesalePricingNote}
+                onChange={(e) => setWholesalePricingNote(e.target.value)}
+                placeholder="مثال: خصم إضافي عند تجاوز 50 قطعة شهرياً، أو الدفع عند التأكيد..."
+                className={inputCls}
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-bold text-[#26324B] mb-1.5">سياسة الاستبدال والاسترجاع</label>
+              <textarea
+                rows={2}
+                maxLength={600}
+                value={returnPolicyAr}
+                onChange={(e) => setReturnPolicyAr(e.target.value)}
+                placeholder="مثال: استبدال خلال 14 يوماً ضد عيوب الصناعة مع الاحتفاظ بالعبوة الأصلية..."
+                className={inputCls}
+              />
             </div>
           </div>
 

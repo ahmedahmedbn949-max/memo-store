@@ -83,7 +83,7 @@ export function AdminSuppliersSection() {
 }
 
 function AdminSuppliersSectionInner() {
-  const { user, authReady, isAdmin, products, orders, showToast } = usePlatform();
+  const { user, authReady, isAdmin, products, orders, commissions, settlements, showToast } = usePlatform();
 
   const [suppliers, setSuppliers] = useState<SupplierRecord[]>([]);
   const [integrations, setIntegrations] = useState<Record<string, SupplierIntegrationRecord>>({});
@@ -147,13 +147,15 @@ function AdminSuppliersSectionInner() {
     }
 
     let totalSupplierOrders = 0;
+    const productSupplierMap = new Map<string, string>();
+    for (const [supId, prodIds] of productIdsBySupplier.entries()) {
+      for (const pid of prodIds) productSupplierMap.set(pid, supId);
+    }
     for (const o of orders) {
-      for (const [supId, prodIds] of productIdsBySupplier.entries()) {
-        if (prodIds.has(o.productId)) {
-          countOrdersBySupplier.set(supId, (countOrdersBySupplier.get(supId) || 0) + 1);
-          totalSupplierOrders += 1;
-          break;
-        }
+      const matchedSupId = (o.supplierId && o.supplierId.trim()) || productSupplierMap.get(o.productId);
+      if (matchedSupId) {
+        countOrdersBySupplier.set(matchedSupId, (countOrdersBySupplier.get(matchedSupId) || 0) + 1);
+        totalSupplierOrders += 1;
       }
     }
 
@@ -304,7 +306,7 @@ function AdminSuppliersSectionInner() {
   if (selectedSupplier) {
     const supProducts = products.filter((p) => p.supplierId === selectedSupplier.id);
     const supProdIds = supplierMetrics.productIdsBySupplier.get(selectedSupplier.id) || new Set<string>();
-    const supOrders = orders.filter((o) => supProdIds.has(o.productId));
+    const supOrders = orders.filter((o) => o.supplierId === selectedSupplier.id || supProdIds.has(o.productId));
     const supLogs = syncLogs.filter((l) => l.supplierId === selectedSupplier.id);
 
     return (
@@ -314,6 +316,8 @@ function AdminSuppliersSectionInner() {
           integration={integrations[selectedSupplier.id] || null}
           supplierProducts={supProducts}
           supplierOrders={supOrders}
+          commissions={commissions}
+          settlements={settlements}
           syncLogs={supLogs}
           onBack={() => setSelectedSupplierId(null)}
           onEdit={() => {

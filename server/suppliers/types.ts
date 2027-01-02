@@ -51,6 +51,27 @@ export interface SupplierProductsFetchResult {
   products: NormalizedSupplierProduct[];
 }
 
+export interface SupplierOrderDispatchInput {
+  orderId: string;
+  orderNumber: string;
+  externalProductId: string;
+  quantity: number;
+  customerName: string;
+  customerPhone: string;
+  governorate: string;
+  city: string;
+  address: string;
+  notes?: string;
+}
+
+export interface SupplierOrderDispatchResult {
+  ok: boolean;
+  supported: boolean;
+  supplierOrderNumber?: string;
+  checkedAt: string;
+  message: string;
+}
+
 export interface SupplierAdapter {
   key: SupplierAdapterKey;
   labelAr: string;
@@ -70,4 +91,11 @@ export interface SupplierAdapter {
     config: SupplierAdapterConfig,
     transient?: SupplierTransientCredentials
   ): Promise<SupplierProductsFetchResult>;
+  // Optional future hooks — only implemented once verified against official partner API documentation
+  pushOrder?(
+    config: SupplierAdapterConfig,
+    order: SupplierOrderDispatchInput,
+    transient?: SupplierTransientCredentials
+  ): Promise<SupplierOrderDispatchResult>;
 }
+

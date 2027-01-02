@@ -10,9 +10,10 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
+import * as XLSX from 'xlsx';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { calculatePricingBreakdown, roundMoney } from './ledger';
-import type { FirestoreTimestampLike, MvProduct, ProductStatus } from './types';
+import type { FirestoreTimestampLike, MvOrder, MvProduct, ProductStatus } from './types';
 
 export type SupplierType = 'taager' | 'rest_api' | 'custom_webhook' | 'manual_catalog' | 'other';
 export type SupplierAdapterKey = 'taager' | 'generic_rest' | 'manual';
@@ -20,6 +21,8 @@ export type SupplierStatus = 'active' | 'inactive' | 'paused';
 export type SupplierConnectionStatus = 'not_configured' | 'connected' | 'failed' | 'untested';
 export type SupplierSyncMethod = 'manual' | 'api_pull' | 'webhook';
 export type SupplierAuthType = 'none' | 'api_key_header' | 'bearer_token' | 'api_key_and_secret';
+export type SupplierOrderDispatchMethod = 'manual' | 'whatsapp' | 'email' | 'api';
+export type SupplierDispatchStatus = 'not_sent' | 'sent' | 'confirmed' | 'failed';
 export type SyncLogAction =
   | 'connection_test'
   | 'import_preview'
@@ -38,6 +41,12 @@ export interface SupplierRecord {
   contactEmail?: string;
   websiteUrl?: string;
   logoUrl?: string;
+  productCategories?: string;
+  deliveryAreas?: string;
+  wholesalePricingNote?: string;
+  defaultShippingCost?: number;
+  returnPolicyAr?: string;
+  orderDispatchMethod?: SupplierOrderDispatchMethod;
   supplierType: SupplierType;
   adapterKey: SupplierAdapterKey;
   status: SupplierStatus;
@@ -120,6 +129,7 @@ export interface ImportableSupplierProduct {
   suggestedCommission?: number;
   stock: number;
   imageUrl?: string;
+  extraImageUrls?: string[];
   sku?: string;
 }
 
@@ -192,6 +202,20 @@ export const SYNC_LOG_STATUS_LABELS: Record<SyncLogStatus, string> = {
   partial: 'جزئي',
   failed: 'فشل',
   unverified: 'غير مُتحقق',
+};
+
+export const ORDER_DISPATCH_METHOD_LABELS: Record<SupplierOrderDispatchMethod, string> = {
+  manual: 'يدوي من لوحة الإدارة',
+  whatsapp: 'واتساب المورد (رسالة جاهزة)',
+  email: 'بريد إلكتروني',
+  api: 'ربط API مباشر (عند التوفر)',
+};
+
+export const SUPPLIER_DISPATCH_STATUS_LABELS: Record<SupplierDispatchStatus, string> = {
+  not_sent: 'لم يُرسل بعد',
+  sent: 'تم الإرسال للمورد',
+  confirmed: 'مؤكد لدى المورد',
+  failed: 'فشل الإرسال',
 };
 
 export const DEFAULT_ADAPTER_META: Record<SupplierAdapterKey, {
@@ -344,6 +368,12 @@ export interface SaveSupplierInput {
   contactEmail?: string;
   websiteUrl?: string;
   logoUrl?: string;
+  productCategories?: string;
+  deliveryAreas?: string;
+  wholesalePricingNote?: string;
+  defaultShippingCost?: number;
+  returnPolicyAr?: string;
+  orderDispatchMethod?: SupplierOrderDispatchMethod;
   supplierType: SupplierType;
   adapterKey: SupplierAdapterKey;
   status: SupplierStatus;
@@ -404,6 +434,14 @@ export async function saveSupplierWithIntegration(input: SaveSupplierInput): Pro
     createdAt: input.existingSupplier?.createdAt || serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
+  if (input.productCategories !== undefined) supplierPayload.productCategories = clamp(input.productCategories, 300);
+  if (input.deliveryAreas !== undefined) supplierPayload.deliveryAreas = clamp(input.deliveryAreas, 400);
+  if (input.wholesalePricingNote !== undefined) supplierPayload.wholesalePricingNote = clamp(input.wholesalePricingNote, 600);
+  if (typeof input.defaultShippingCost === 'number' && Number.isFinite(input.defaultShippingCost)) {
+    supplierPayload.defaultShippingCost = Math.max(0, Math.min(5000, roundMoney(input.defaultShippingCost)));
+  }
+  if (input.returnPolicyAr !== undefined) supplierPayload.returnPolicyAr = clamp(input.returnPolicyAr, 600);
+  if (input.orderDispatchMethod) supplierPayload.orderDispatchMethod = input.orderDispatchMethod;
   if (input.existingSupplier?.lastSyncedAt) {
     supplierPayload.lastSyncedAt = clamp(input.existingSupplier.lastSyncedAt, 40);
   }
@@ -618,9 +656,15 @@ export async function importSupplierProductsBatch(params: {
     }
 
     const existing = existingByExternal.get(extId);
+    const cleanExtras = (item.extraImageUrls || [])
+      .map((u) => (u || '').trim())
+      .filter((u) => /^https:\/\//i.test(u))
+      .slice(0, 8);
+    const cleanSku = clamp(item.sku || extId, 80);
+
     if (existing) {
       // Duplicate prevention: update price/stock/sync timestamp instead of creating a duplicate
-      batch.update(doc(db, 'products', existing.id), {
+      const updateFields: Record<string, unknown> = {
         basePrice,
         salePrice: pricing.salePrice,
         suggestedCommission: safeCommission,
@@ -630,11 +674,18 @@ export async function importSupplierProductsBatch(params: {
         stock: Math.max(0, Math.floor(item.stock)),
         lastSyncedAt: nowIso,
         updatedAt: serverTimestamp(),
-      });
+      };
+      if (cleanSku) updateFields.sku = cleanSku;
+      if (cleanExtras.length > 0) updateFields.extraImageUrls = cleanExtras;
+      batch.update(doc(db, 'products', existing.id), updateFields);
       updated += 1;
     } else {
       const ref = doc(collection(db, 'products'));
       const status: ProductStatus = params.publishApproved ? 'approved' : 'pending_review';
+      const shipping =
+        typeof params.supplier.defaultShippingCost === 'number' && params.supplier.defaultShippingCost >= 0
+          ? params.supplier.defaultShippingCost
+          : params.defaultShippingCost || 65;
       const newDoc: Record<string, unknown> = {
         merchantId: params.supplier.id,
         merchantUid: params.adminUid,
@@ -650,7 +701,7 @@ export async function importSupplierProductsBatch(params: {
         merchantNet: pricing.merchantNet,
         stock: Math.max(0, Math.floor(item.stock)),
         shippingMode: 'platform',
-        shippingCost: Math.max(0, roundMoney(params.defaultShippingCost || 65)),
+        shippingCost: Math.max(0, Math.min(5000, roundMoney(shipping))),
         status,
         isActive: params.publishApproved,
         supplierId: params.supplier.id,
@@ -660,9 +711,12 @@ export async function importSupplierProductsBatch(params: {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
+      if (cleanSku) newDoc.sku = cleanSku;
+      if (params.supplier.returnPolicyAr) newDoc.returnPolicyAr = clamp(params.supplier.returnPolicyAr, 600);
       if (item.imageUrl && /^https:\/\//i.test(item.imageUrl)) {
         newDoc.imageUrl = item.imageUrl.slice(0, 300000);
       }
+      if (cleanExtras.length > 0) newDoc.extraImageUrls = cleanExtras;
       batch.set(ref, newDoc);
       created += 1;
     }
@@ -766,6 +820,278 @@ export function parseManualProductsJson(rawJson: string): ImportableSupplierProd
   }
 
   return normalized.slice(0, 100);
+}
+
+export interface CreateManualSupplierProductInput {
+  supplier: SupplierRecord;
+  existingSupplierProductsCount: number;
+  nameAr: string;
+  descriptionAr: string;
+  category: string;
+  sku: string;
+  basePrice: number;
+  salePrice: number;
+  affiliateCommission: number;
+  platformFeePercent: number;
+  stock: number;
+  shippingCost: number;
+  returnPolicyAr?: string;
+  imageUrl?: string;
+  extraImageUrls?: string[];
+  approveImmediately: boolean;
+  adminUid: string;
+  adminEmail: string;
+}
+
+export async function createManualSupplierProduct(
+  input: CreateManualSupplierProductInput
+): Promise<string> {
+  const nameAr = clamp(input.nameAr, 140);
+  if (nameAr.length < 2) throw new Error('يرجى إدخال اسم المنتج (حرفان على الأقل).');
+
+  const basePrice = Math.max(0, roundMoney(Number(input.basePrice) || 0));
+  const salePrice = roundMoney(Number(input.salePrice) || 0);
+  if (salePrice <= 0) throw new Error('سعر البيع يجب أن يكون أكبر من صفر.');
+  if (salePrice < basePrice) {
+    throw new Error('سعر البيع أقل من سعر الجملة لدى المورد.');
+  }
+
+  const feePercent = Math.max(0, Math.min(50, Number(input.platformFeePercent) || 5));
+  const platformFee = roundMoney((salePrice * feePercent) / 100);
+  const affiliateCommission = Math.max(0, roundMoney(Number(input.affiliateCommission) || 0));
+  const pricing = calculatePricingBreakdown(salePrice, affiliateCommission, platformFee);
+  if (!pricing.isValid) {
+    throw new Error('إجمالي العمولة ورسوم المنصة يتجاوز سعر البيع.');
+  }
+
+  const cleanSku = clamp(input.sku, 80);
+  const extId = cleanSku || makeSafeId('ext');
+  const cleanPrimary = sanitizeHttpsUrl(input.imageUrl, 300000);
+  const cleanExtras = (input.extraImageUrls || [])
+    .map((u) => (u || '').trim())
+    .filter((u) => /^https:\/\//i.test(u))
+    .slice(0, 8);
+
+  const nowIso = new Date().toISOString();
+  const status: ProductStatus = input.approveImmediately ? 'approved' : 'pending_review';
+  const ref = doc(collection(db, 'products'));
+  const docData: Record<string, unknown> = {
+    merchantId: input.supplier.id,
+    merchantUid: input.adminUid,
+    merchantName: clamp(input.supplier.name, 120),
+    nameAr,
+    descriptionAr: clamp(input.descriptionAr || nameAr, 4000),
+    category: clamp(input.category || 'منتجات أخرى', 80),
+    basePrice,
+    salePrice: pricing.salePrice,
+    suggestedCommission: affiliateCommission,
+    affiliateCommission: pricing.affiliateCommission,
+    platformFee: pricing.platformFee,
+    merchantNet: pricing.merchantNet,
+    stock: Math.max(0, Math.floor(Number(input.stock) || 0)),
+    shippingMode: 'platform',
+    shippingCost: Math.max(0, Math.min(5000, roundMoney(Number(input.shippingCost) || 0))),
+    status,
+    isActive: input.approveImmediately,
+    supplierId: input.supplier.id,
+    supplierName: clamp(input.supplier.name, 120),
+    externalProductId: extId,
+    lastSyncedAt: nowIso,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  if (cleanSku) docData.sku = cleanSku;
+  if (input.returnPolicyAr?.trim() || input.supplier.returnPolicyAr) {
+    docData.returnPolicyAr = clamp(input.returnPolicyAr || input.supplier.returnPolicyAr, 600);
+  }
+  if (cleanPrimary) docData.imageUrl = cleanPrimary;
+  if (cleanExtras.length > 0) docData.extraImageUrls = cleanExtras;
+
+  const batch = writeBatch(db);
+  batch.set(ref, docData);
+  batch.update(doc(db, 'suppliers', input.supplier.id), {
+    productsCount: Math.max(0, input.existingSupplierProductsCount + 1),
+    lastSyncedAt: nowIso,
+    updatedAt: serverTimestamp(),
+  });
+  const logId = makeSafeId('slog');
+  batch.set(doc(db, 'sync_logs', logId), {
+    id: logId,
+    supplierId: input.supplier.id,
+    supplierName: clamp(input.supplier.name, 120),
+    adapterKey: input.supplier.adapterKey,
+    action: 'manual_entry',
+    status: 'success',
+    itemsTotal: 1,
+    itemsCreated: 1,
+    itemsUpdated: 0,
+    itemsSkipped: 0,
+    message: `إضافة منتج يدوي "${clamp(nameAr, 60)}" (${status === 'approved' ? 'معتمد' : 'بانتظار المراجعة'}).`,
+    actorUid: input.adminUid,
+    actorEmail: clamp(input.adminEmail, 160),
+    createdAt: serverTimestamp(),
+  });
+
+  try {
+    await batch.commit();
+    return ref.id;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `products/${ref.id}`);
+    throw err;
+  }
+}
+
+function readRowField(row: Record<string, unknown>, aliases: string[]): string {
+  const keys = Object.keys(row);
+  const normalizedAliases = aliases.map((a) => a.toLowerCase().trim());
+  for (const k of keys) {
+    const cleanKey = k.toLowerCase().trim();
+    if (normalizedAliases.includes(cleanKey)) {
+      const val = row[k];
+      if (val !== undefined && val !== null) return String(val).trim();
+    }
+  }
+  return '';
+}
+
+export function parseSpreadsheetRows(rows: Array<Record<string, unknown>>): ImportableSupplierProduct[] {
+  const normalized: ImportableSupplierProduct[] = [];
+  for (let i = 0; i < rows.length; i += 1) {
+    const row = rows[i];
+    if (!row || typeof row !== 'object') continue;
+
+    const sku = readRowField(row, ['sku', 'كود', 'رمز المنتج', 'product_code', 'code']);
+    const extRaw = readRowField(row, [
+      'externalproductid', 'external_id', 'id', 'productid', 'معرف', 'المعرف الأصلي', 'sku', 'كود', 'رمز المنتج',
+    ]);
+    const title = readRowField(row, [
+      'namear', 'name', 'title', 'productname', 'اسم المنتج', 'المنتج', 'الاسم',
+    ]);
+    if (!title || title.length < 2) continue;
+
+    const extId = (extRaw || sku || `ROW-${i + 1}`).slice(0, 120);
+    const desc = readRowField(row, ['descriptionar', 'description', 'الوصف', 'التفاصيل']) || title;
+    const category = readRowField(row, ['category', 'التصنيف', 'القسم']) || 'منتجات أخرى';
+
+    const basePrice = Math.max(
+      0,
+      Number(
+        readRowField(row, [
+          'baseprice', 'wholesaleprice', 'wholesale_price', 'costprice', 'cost', 'price', 'سعر الجملة', 'التكلفة', 'سعر المورد',
+        ]).replace(/[^\d.-]/g, '')
+      ) || 0
+    );
+    const saleRaw = Number(
+      readRowField(row, [
+        'saleprice', 'sale_price', 'suggestedsaleprice', 'selling_price', 'سعر البيع', 'السعر',
+      ]).replace(/[^\d.-]/g, '')
+    );
+    const commStr = readRowField(row, [
+      'suggestedcommission', 'affiliatecommission', 'commission', 'profit', 'العمولة', 'عمولة المسوق',
+    ]).replace(/[^\d.-]/g, '');
+    const commRaw = commStr !== '' ? Number(commStr) : -1;
+    const stock = Math.max(
+      0,
+      Math.floor(
+        Number(readRowField(row, ['stock', 'quantity', 'qty', 'المخزون', 'الكمية']).replace(/[^\d.-]/g, '')) || 0
+      )
+    );
+
+    const img = readRowField(row, ['imageurl', 'image_url', 'image', 'الصورة', 'رابط الصورة']);
+    const extrasRaw = readRowField(row, ['extraimageurls', 'extra_images', 'extraimages', 'صور إضافية', 'روابط صور']);
+    const extraImageUrls = extrasRaw
+      ? extrasRaw
+          .split(/[,\n;|]+/)
+          .map((u) => u.trim())
+          .filter((u) => /^https:\/\//i.test(u))
+          .slice(0, 8)
+      : undefined;
+
+    normalized.push({
+      externalProductId: extId,
+      sku: (sku || extId).slice(0, 80),
+      nameAr: title.slice(0, 140),
+      descriptionAr: desc.slice(0, 4000),
+      category: category.slice(0, 80),
+      basePrice,
+      suggestedSalePrice: Number.isFinite(saleRaw) && saleRaw > 0 ? saleRaw : undefined,
+      suggestedCommission: Number.isFinite(commRaw) && commRaw >= 0 ? commRaw : undefined,
+      stock,
+      imageUrl: /^https:\/\//i.test(img) ? img.slice(0, 500) : undefined,
+      extraImageUrls: extraImageUrls && extraImageUrls.length > 0 ? extraImageUrls : undefined,
+    });
+  }
+
+  if (normalized.length === 0) {
+    throw new Error('لم يُعثر على صفوف صالحة. تأكد من وجود عمود "اسم المنتج" أو "name" في الملف.');
+  }
+  return normalized.slice(0, 100);
+}
+
+export async function parseSpreadsheetProducts(file: File): Promise<ImportableSupplierProduct[]> {
+  const maxBytes = 5 * 1024 * 1024;
+  if (file.size > maxBytes) {
+    throw new Error('حجم الملف يتجاوز الحد الأقصى المسموح (5 ميجابايت).');
+  }
+  const buffer = await file.arrayBuffer();
+  const wb = XLSX.read(buffer, { type: 'array' });
+  const firstSheetName = wb.SheetNames[0];
+  if (!firstSheetName) {
+    throw new Error('الملف لا يحتوي على أي ورقة عمل صالحة.');
+  }
+  const sheet = wb.Sheets[firstSheetName];
+  const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '' });
+  return parseSpreadsheetRows(rows);
+}
+
+export function downloadSupplierProductsTemplate(format: 'csv' | 'xlsx') {
+  const sampleRows = [
+    {
+      sku: 'SUP-SKU-001',
+      nameAr: 'مثال: سماعة بلوتوث لاسلكية',
+      descriptionAr: 'وصف مختصر للمنتج والمواصفات',
+      category: 'الإلكترونيات',
+      basePrice: 250,
+      salePrice: 400,
+      commission: 60,
+      stock: 50,
+      imageUrl: 'https://example.com/product.jpg',
+      extraImages: 'https://example.com/product-2.jpg,https://example.com/product-3.jpg',
+    },
+  ];
+  const ws = XLSX.utils.json_to_sheet(sampleRows);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Products');
+  if (format === 'csv') {
+    const csv = `\uFEFF${XLSX.utils.sheet_to_csv(ws)}`;
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'memostore-supplier-products-template.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  } else {
+    XLSX.writeFile(wb, 'memostore-supplier-products-template.xlsx');
+  }
+}
+
+export function buildSupplierDispatchMessage(order: MvOrder, supplier: SupplierRecord): string {
+  return [
+    `طلب توريد جديد من MemoStore — #${order.orderNumber}`,
+    `المورد: ${supplier.name}`,
+    `المنتج: ${order.productName}`,
+    `الكمية: ${order.quantity}`,
+    `العميل: ${order.customerName}`,
+    `الهاتف: ${order.customerPhone}${order.customerAltPhone ? ` / ${order.customerAltPhone}` : ''}`,
+    `العنوان: ${order.governorate} - ${order.city} - ${order.address}`,
+    `الإجمالي للتحصيل: ${order.totalAmount} ج.م (${order.paymentMethod === 'cod' ? 'الدفع عند الاستلام' : 'مدفوع إلكترونياً'})`,
+    order.notes ? `ملاحظات: ${order.notes}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
 
 // --- Backend API clients (Admin-only, single 401 token refresh retry) ---
