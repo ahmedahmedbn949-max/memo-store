@@ -1145,6 +1145,54 @@ export interface GeminiDiagnosticResult {
   message: string;
 }
 
+export interface GeminiServerHealthStatus {
+  ok: boolean;
+  geminiConfigured: boolean;
+  firebaseAdminInitialized?: boolean;
+  runtime?: string;
+  errorMessage?: string;
+}
+
+export async function fetchGeminiServerHealth(): Promise<GeminiServerHealthStatus> {
+  try {
+    const res = await fetch('/api/health', {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      cache: 'no-store',
+    });
+    const text = await res.text();
+    let json: any = null;
+    try {
+      json = text ? JSON.parse(text) : null;
+    } catch {
+      return {
+        ok: false,
+        geminiConfigured: false,
+        errorMessage: 'تعذر قراءة حالة الخادم (/api/health).',
+      };
+    }
+    if (!res.ok || !json || typeof json !== 'object') {
+      return {
+        ok: false,
+        geminiConfigured: false,
+        errorMessage: `تعذر التحقق من حالة الخادم (HTTP ${res.status}).`,
+      };
+    }
+    return {
+      ok: Boolean(json.ok),
+      geminiConfigured: Boolean(json.geminiConfigured),
+      firebaseAdminInitialized: typeof json.firebaseAdminInitialized === 'boolean' ? json.firebaseAdminInitialized : undefined,
+      runtime: typeof json.runtime === 'string' ? json.runtime : undefined,
+    };
+  } catch {
+    return {
+      ok: false,
+      geminiConfigured: false,
+      errorMessage: 'تعذر الاتصال بالخادم لفحص حالة GEMINI_API_KEY.',
+    };
+  }
+}
+
 function classifyGeminiDiagnosticError(status: number, errorCode?: string, serverCategory?: unknown): GeminiDiagnosticCategory {
   if (
     serverCategory === 'auth' ||
@@ -1159,6 +1207,7 @@ function classifyGeminiDiagnosticError(status: number, errorCode?: string, serve
     status === 401 ||
     status === 403 ||
     errorCode === 'api_key_missing' ||
+    errorCode === 'api_key_invalid' ||
     errorCode === 'provider_auth_error' ||
     errorCode === 'admin_only' ||
     errorCode === 'auth_required' ||
@@ -1172,6 +1221,7 @@ function classifyGeminiDiagnosticError(status: number, errorCode?: string, serve
     errorCode === 'empty_response' ||
     errorCode === 'invalid_json' ||
     errorCode === 'network_error' ||
+    errorCode === 'connection_failed' ||
     errorCode === 'timeout' ||
     status === 404 ||
     status === 502 ||
@@ -1180,7 +1230,14 @@ function classifyGeminiDiagnosticError(status: number, errorCode?: string, serve
   ) {
     return 'connection';
   }
-  if (status === 429 || errorCode === 'model_not_found' || errorCode === 'provider_rate_limit' || errorCode === 'http_429') {
+  if (
+    status === 429 ||
+    errorCode === 'quota_exceeded' ||
+    errorCode === 'model_not_found' ||
+    errorCode === 'provider_rate_limit' ||
+    errorCode === 'provider_bad_request' ||
+    errorCode === 'http_429'
+  ) {
     return 'provider';
   }
   return 'unknown';

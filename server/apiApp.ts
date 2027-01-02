@@ -1,7 +1,7 @@
 import express from 'express';
 import { getApps } from 'firebase-admin/app';
 import { FIREBASE_PROJECT_ID } from './firebaseConfig.ts';
-import { memoAiRouter } from './memoAiRouter.ts';
+import { getGeminiApiKey, memoAiRouter } from './memoAiRouter.ts';
 import { paymobRouter } from './paymobRouter.ts';
 import { suppliersRouter } from './suppliers/suppliersRouter.ts';
 
@@ -86,7 +86,7 @@ export function createApiApp() {
       runtime: process.version,
       firebaseAdminInitialized,
       firebaseProjectId: FIREBASE_PROJECT_ID,
-      geminiConfigured: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY'),
+      geminiConfigured: Boolean(getGeminiApiKey()),
     });
   });
 
@@ -105,9 +105,11 @@ export function createApiApp() {
   // Ensure any unexpected runtime error under /api returns structured JSON (never HTML)
   app.use('/api', (err: any, req: express.Request, res: express.Response, _next: express.NextFunction) => {
     const rawMsg = String(err?.message || err);
-    const safeMsg = (process.env.GEMINI_API_KEY ? rawMsg.replaceAll(process.env.GEMINI_API_KEY, '[REDACTED]') : rawMsg)
+    const activeGeminiKey = getGeminiApiKey();
+    const safeMsg = (activeGeminiKey ? rawMsg.replaceAll(activeGeminiKey, '[REDACTED]') : rawMsg)
       .replace(/AIza[0-9A-Za-z_-]{20,}/g, '[REDACTED]')
       .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]')
+      .replace(/([?&](?:key|api_key|apiKey)=)[^&\s"']+/gi, '$1[REDACTED]')
       .slice(0, 200);
     console.error('[API] unhandled error:', {
       method: req.method,

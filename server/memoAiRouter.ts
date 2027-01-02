@@ -124,14 +124,163 @@ const inFlightRequestsByUid = new Map<string, number>();
 const processedRequestIds = new Map<string, { expiresAt: number; usage: ServerUsageRecord }>();
 const REQUEST_ID_TTL_MS = 10 * 60 * 1000;
 
+export function getGeminiApiKey(): string {
+  const raw = process.env.GEMINI_API_KEY;
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === 'MY_GEMINI_API_KEY') return '';
+  return trimmed;
+}
+
 function sanitizeSecretText(raw: unknown, secret?: string): string {
   let text = String(raw || '').replace(/\s+/g, ' ');
-  if (secret) text = text.replaceAll(secret, '[REDACTED]');
+  const trimmedSecret = typeof secret === 'string' ? secret.trim() : '';
+  if (trimmedSecret) text = text.replaceAll(trimmedSecret, '[REDACTED]');
   return text
     .replace(/AIza[0-9A-Za-z_-]{20,}/g, '[REDACTED]')
     .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]')
     .replace(/(x-goog-api-key["']?\s*[:=]\s*["']?)[^\s"',}]+/gi, '$1[REDACTED]')
+    .replace(/([?&](?:key|api_key|apiKey)=)[^&\s"']+/gi, '$1[REDACTED]')
     .slice(0, 260);
+}
+
+function extractInteractionText(interaction: any): string {
+  if (typeof interaction?.output_text === 'string' && interaction.output_text.trim()) {
+    return interaction.output_text.trim();
+  }
+  const steps = Array.isArray(interaction?.steps) ? interaction.steps : [];
+  const parts: string[] = [];
+  for (const step of steps) {
+    if (step?.type !== 'model_output') continue;
+    const content = Array.isArray(step?.content) ? step.content : [];
+    for (const block of content) {
+      if (block?.type === 'text' && typeof block?.text === 'string' && block.text) {
+        parts.push(block.text);
+      }
+    }
+  }
+  return parts.join('').trim();
+}
+
+function classifyGeminiUpstreamError(
+  err: any,
+  model: AllowedModel,
+  apiKey?: string
+): {
+  httpStatus: number;
+  errorCode: string;
+  errorCategory: 'auth' | 'method_not_allowed' | 'provider' | 'connection';
+  message: string;
+  sanitizedUpstreamMsg: string;
+} {
+  const rawStatus = Number(err?.status || err?.statusCode || 0);
+  const rawBodyStr = typeof err?.body === 'string' ? err.body : '';
+  let parsedBodyHints = '';
+  if (rawBodyStr) {
+    try {
+      const parsed = JSON.parse(rawBodyStr);
+      const first = Array.isArray(parsed) ? parsed[0] : parsed;
+      const errObj = first?.error || first;
+      const reasons = Array.isArray(errObj?.details)
+        ? errObj.details.map((d: any) => d?.reason).filter((r: any) => typeof r === 'string')
+        : [];
+      parsedBodyHints = [errObj?.status, errObj?.message, ...reasons].filter(Boolean).join(' ');
+    } catch {
+      parsedBodyHints = rawBodyStr.slice(0, 500);
+    }
+  }
+  const sanitizedUpstreamMsg = sanitizeSecretText(
+    parsedBodyHints || err?.message || err?.cause?.message || String(err || ''),
+    apiKey
+  );
+  const combined = `${String(err?.code || '')} ${sanitizedUpstreamMsg} ${sanitizeSecretText(err?.message || '', apiKey)}`;
+
+  const isTimeout = err?.name === 'AbortError' || err?.name === 'TimeoutError' || /TIMEOUT|ETIMEDOUT|aborted/i.test(combined);
+  const isMethodError = rawStatus === 405;
+  const isInvalidKey =
+    rawStatus === 401 ||
+    rawStatus === 403 ||
+    /API_KEY_INVALID|API key not valid|API key expired|PERMISSION_DENIED|UNAUTHENTICATED|invalid api key|invalid_api_key/i.test(combined);
+  const isQuotaExceeded =
+    rawStatus === 429 || /RESOURCE_EXHAUSTED|quota exceeded|rate.?limit|too many requests/i.test(combined);
+  const isModelError = rawStatus === 404 || /NOT_FOUND|model .* not found/i.test(combined);
+  const isBadRequest = rawStatus === 400;
+  const isNetworkError =
+    isTimeout || /ENOTFOUND|ECONNRESET|ECONNREFUSED|EAI_AGAIN|fetch failed|network|socket hang up/i.test(combined);
+
+  if (isMethodError) {
+    return {
+      httpStatus: 405,
+      errorCode: 'method_not_allowed',
+      errorCategory: 'method_not_allowed',
+      message: 'رفض مزود Gemini طريقة الطلب (HTTP 405 – Method Not Allowed).',
+      sanitizedUpstreamMsg,
+    };
+  }
+  if (isInvalidKey) {
+    return {
+      httpStatus: rawStatus === 403 ? 403 : 401,
+      errorCode: 'api_key_invalid',
+      errorCategory: 'auth',
+      message:
+        'مفتاح Gemini API (GEMINI_API_KEY) غير صالح أو منتهي الصلاحية أو لا يملك صلاحية الوصول إلى Gemini API. تحقق من المفتاح في إعدادات البيئة على Vercel ثم أعد النشر.',
+      sanitizedUpstreamMsg,
+    };
+  }
+  if (isQuotaExceeded) {
+    return {
+      httpStatus: 429,
+      errorCode: 'quota_exceeded',
+      errorCategory: 'provider',
+      message:
+        'تم تجاوز الحصة المسموح بها (Quota / Rate Limit) لمفتاح Gemini API (HTTP 429). انتظر قليلاً أو راجع باقة الفوترة والحصة في Google AI Studio.',
+      sanitizedUpstreamMsg,
+    };
+  }
+  if (isModelError) {
+    return {
+      httpStatus: 404,
+      errorCode: 'model_not_found',
+      errorCategory: 'provider',
+      message: `النموذج ${model} غير متاح حالياً لدى Gemini API (HTTP 404).`,
+      sanitizedUpstreamMsg,
+    };
+  }
+  if (isBadRequest) {
+    return {
+      httpStatus: 400,
+      errorCode: 'provider_bad_request',
+      errorCategory: 'provider',
+      message: `رفض مزود Gemini معلمات الطلب على النموذج ${model} (HTTP 400). تأكد من صحة إعدادات النموذج والمفتاح.`,
+      sanitizedUpstreamMsg,
+    };
+  }
+  if (isTimeout) {
+    return {
+      httpStatus: 504,
+      errorCode: 'timeout',
+      errorCategory: 'connection',
+      message: 'انتهت مهلة الاتصال بخدمة Gemini API قبل وصول الرد. يرجى إعادة الاختبار بعد لحظات.',
+      sanitizedUpstreamMsg,
+    };
+  }
+  if (isNetworkError) {
+    return {
+      httpStatus: 502,
+      errorCode: 'connection_failed',
+      errorCategory: 'connection',
+      message: 'فشل الاتصال بخوادم Gemini API من الخادم. تحقق من الشبكة وحالة خدمة Google Gemini ثم أعد المحاولة.',
+      sanitizedUpstreamMsg,
+    };
+  }
+
+  return {
+    httpStatus: rawStatus >= 400 && rawStatus < 600 ? rawStatus : 500,
+    errorCode: rawStatus ? `http_${rawStatus}` : 'connection_failed',
+    errorCategory: 'connection',
+    message: 'فشل الاتصال بخدمة Gemini API حالياً. يرجى إعادة المحاولة.',
+    sanitizedUpstreamMsg,
+  };
 }
 
 function cleanupExpiredRequestIds() {
@@ -772,7 +921,7 @@ memoAiRouter.get('/context', async (req: Request, res: Response) => {
     const { planId, plan, status: subscriptionStatus, expiresAt } = resolveEffectivePlan(config, subDoc);
     const usage = getEffectiveUsage(authUser.uid, usageDoc as Partial<ServerUsageRecord> | null);
     const enabledForRole = isRoleEnabled(config, role);
-    const hasApiKey = Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY');
+    const hasApiKey = Boolean(getGeminiApiKey());
 
     console.info('[Memo AI] /context ok', { role, planId, model: config.model, latencyMs: Date.now() - startedAt });
 
@@ -821,11 +970,12 @@ memoAiRouter.post('/chat', async (req: Request, res: Response) => {
   const authUser = await authenticateRequest(req, res);
   if (!authUser) return;
 
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
+  const apiKey = getGeminiApiKey();
+  if (!apiKey) {
     res.status(503).json({
       error: 'api_key_missing',
-      message: 'مفتاح الذكاء الاصطناعي غير مفعّل حالياً في إعدادات الخادم. يرجى من مسؤول المنصة إضافته في إعدادات الأسرار (Secrets).',
+      message:
+        'مفتاح Gemini API (GEMINI_API_KEY) غير مهيأ في متغيرات البيئة على الخادم (Vercel Environment Variables / Secrets). لن تعمل الردود حتى تتم إضافته وإعادة النشر.',
     });
     return;
   }
@@ -872,6 +1022,7 @@ memoAiRouter.post('/chat', async (req: Request, res: Response) => {
     };
   }
 
+  let activeModel: AllowedModel = DEFAULT_CONFIG.model;
   try {
     const [{ role, displayName, merchant, affiliate }, rawConfig, subDoc, usageDoc] = await Promise.all([
       detectRoleAndProfiles(authUser),
@@ -881,6 +1032,7 @@ memoAiRouter.post('/chat', async (req: Request, res: Response) => {
     ]);
 
     const config = mergeConfig(rawConfig);
+    activeModel = config.model;
     if (!config.enabled) {
       res.status(403).json({
         error: 'service_disabled',
@@ -1007,14 +1159,12 @@ memoAiRouter.post('/chat', async (req: Request, res: Response) => {
       if (deltaText) {
         fullText += deltaText;
         sendEvent('delta', { text: deltaText });
-      } else if (
-        chunk?.event_type === 'interaction.completed' &&
-        !fullText &&
-        typeof chunk?.interaction?.output_text === 'string' &&
-        chunk.interaction.output_text.trim()
-      ) {
-        fullText = chunk.interaction.output_text;
-        sendEvent('delta', { text: fullText });
+      } else if (chunk?.event_type === 'interaction.completed' && !fullText) {
+        const fallbackText = extractInteractionText(chunk?.interaction);
+        if (fallbackText) {
+          fullText = fallbackText;
+          sendEvent('delta', { text: fullText });
+        }
       }
     }
 
@@ -1052,29 +1202,27 @@ memoAiRouter.post('/chat', async (req: Request, res: Response) => {
     console.info('[Memo AI] /chat ok', { role, planId, model: config.model, replyChars: fullText.length });
     res.end();
   } catch (err: any) {
-    const status = Number(err?.status || err?.statusCode || err?.code || 500);
+    const classified = classifyGeminiUpstreamError(err, activeModel, apiKey);
     console.error('[Memo AI] /chat error:', {
-      status,
-      message: sanitizeSecretText(err?.message || err?.cause?.message || String(err), apiKey) || 'unknown',
+      status: classified.httpStatus,
+      errorCode: classified.errorCode,
+      errorCategory: classified.errorCategory,
+      message: classified.sanitizedUpstreamMsg || 'unknown',
     });
 
-    let code = 'upstream_error';
-    let msg = 'حدث خطأ أثناء الاتصال بخدمة Memo AI. لم يتم خصم أي رسالة من رصيدك، حاول مرة أخرى.';
-    if (status === 403 || status === 400) {
-      code = 'provider_auth_error';
-      msg = 'تعذر التحقق من إعدادات مزود الذكاء الاصطناعي (Gemini). يرجى مراجعة إعدادات الخادم (Secrets) من الإدارة.';
-    } else if (status === 404) {
-      code = 'model_not_found';
-      msg = 'النموذج المحدد غير متاح حالياً. يرجى من الإدارة اختيار نموذج آخر من لوحة Memo AI.';
-    } else if (status === 429) {
-      code = 'provider_rate_limit';
-      msg = 'تم الوصول مؤقتاً لحد الاستخدام لدى مزود الذكاء الاصطناعي. انتظر قليلاً ثم أعد المحاولة.';
-    }
+    const msg =
+      classified.errorCode === 'api_key_invalid'
+        ? 'تعذر التحقق من مفتاح Gemini API (GEMINI_API_KEY) على الخادم. يرجى مراجعة صلاحية المفتاح في Vercel.'
+        : classified.errorCode === 'quota_exceeded'
+        ? 'تم تجاوز حصة Gemini API مؤقتاً (HTTP 429). لم يتم خصم أي رسالة من رصيدك، انتظر قليلاً ثم أعد المحاولة.'
+        : classified.errorCode === 'model_not_found'
+        ? 'النموذج المحدد غير متاح حالياً. يرجى من الإدارة اختيار نموذج آخر من لوحة Memo AI.'
+        : 'حدث خطأ أثناء الاتصال بخدمة Memo AI. لم يتم خصم أي رسالة من رصيدك، حاول مرة أخرى.';
 
     if (!res.headersSent) {
-      res.status(status >= 400 && status < 600 ? status : 500).json({ error: code, message: msg });
+      res.status(classified.httpStatus).json({ error: classified.errorCode, message: msg });
     } else {
-      res.write(`event: error\ndata: ${JSON.stringify({ code, message: msg })}\n\n`);
+      res.write(`event: error\ndata: ${JSON.stringify({ code: classified.errorCode, message: msg })}\n\n`);
       res.end();
     }
   } finally {
@@ -1104,8 +1252,8 @@ memoAiRouter.post('/admin/test-connection', async (req: Request, res: Response) 
     return;
   }
 
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
+  const apiKey = getGeminiApiKey();
+  if (!apiKey) {
     res.status(503).json({
       ok: false,
       errorCode: 'api_key_missing',
@@ -1113,7 +1261,8 @@ memoAiRouter.post('/admin/test-connection', async (req: Request, res: Response) 
       endpoint,
       method: 'POST',
       protocol: 'interactions_rest',
-      message: 'مفتاح GEMINI_API_KEY غير مضبوط في Settings > Secrets.',
+      message:
+        'مفتاح GEMINI_API_KEY غير موجود في متغيرات البيئة على الخادم. أضف GEMINI_API_KEY من لوحة Vercel (Settings → Environment Variables) ثم أعد النشر (Redeploy).',
     });
     return;
   }
@@ -1121,24 +1270,39 @@ memoAiRouter.post('/admin/test-connection', async (req: Request, res: Response) 
   const rawModel = typeof req.body?.model === 'string' ? req.body.model : 'gemini-helium';
   const model = normalizeModel(rawModel);
   const startedAt = Date.now();
+  const timeoutMs = 25000;
+  let timer: ReturnType<typeof setTimeout> | undefined;
 
   try {
     const ai = new GoogleGenAI({
       apiKey,
       httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
     });
-    const interaction = (await createStreamWithRetry(
-      ai,
-      {
-        model,
-        input: 'رد بكلمة واحدة فقط: متصل',
-        store: false,
-        generation_config: { thinking_level: getThinkingLevelForModel(model) },
-      },
-      1
-    )) as unknown as { output_text?: string };
+
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        const timeoutErr = new Error('Gemini connection test timed out');
+        timeoutErr.name = 'TimeoutError';
+        reject(timeoutErr);
+      }, timeoutMs);
+    });
+
+    const interaction = await Promise.race([
+      createStreamWithRetry(
+        ai,
+        {
+          model,
+          input: 'رد بكلمة واحدة فقط: متصل',
+          store: false,
+          generation_config: { thinking_level: getThinkingLevelForModel(model) },
+        },
+        0
+      ),
+      timeoutPromise,
+    ]);
+
     const latencyMs = Date.now() - startedAt;
-    const sample = (interaction?.output_text || '').trim().slice(0, 80);
+    const sample = extractInteractionText(interaction).slice(0, 80);
     if (!sample) {
       res.status(502).json({
         ok: false,
@@ -1165,48 +1329,28 @@ memoAiRouter.post('/admin/test-connection', async (req: Request, res: Response) 
       message: `اتصال Gemini API (Interactions REST) ناجح على نموذج ${model} خلال ${(latencyMs / 1000).toFixed(1)} ثانية.`,
     });
   } catch (err: any) {
-    const status = Number(err?.status || err?.statusCode || err?.code || 500);
-    const isMethodError = status === 405;
-    const isAuthError = status === 401 || status === 403 || status === 400;
-    const isRateLimit = status === 429;
-    const isModelError = status === 404;
-    const errorCategory = isMethodError
-      ? 'method_not_allowed'
-      : isAuthError
-      ? 'auth'
-      : isRateLimit || isModelError
-      ? 'provider'
-      : 'connection';
-    const message = isMethodError
-      ? 'رفض مزود Gemini طريقة الطلب (HTTP 405 – Method Not Allowed).'
-      : isAuthError
-      ? 'تعذر التحقق من GEMINI_API_KEY في Settings > Secrets (خطأ مصادقة).'
-      : isRateLimit
-      ? 'تم الوصول مؤقتاً لحد الاستخدام لدى Gemini (HTTP 429).'
-      : isModelError
-      ? `النموذج ${model} غير متاح حالياً لدى Gemini API (HTTP 404).`
-      : 'فشل الاتصال بخدمة Gemini API حالياً.';
-
-    const sanitizedUpstreamMsg = sanitizeSecretText(err?.message || err?.cause?.message || '', apiKey);
-
+    const classified = classifyGeminiUpstreamError(err, model, apiKey);
     console.error('[Memo AI] /admin/test-connection error:', {
-      status,
-      errorCategory,
+      status: classified.httpStatus,
+      errorCode: classified.errorCode,
+      errorCategory: classified.errorCategory,
       model,
       upstreamEndpoint: 'https://generativelanguage.googleapis.com/v1beta/interactions',
-      upstreamMessage: sanitizedUpstreamMsg || 'unknown',
+      upstreamMessage: classified.sanitizedUpstreamMsg || 'unknown',
     });
-    res.status(status >= 400 && status < 600 ? status : 500).json({
+    res.status(classified.httpStatus).json({
       ok: false,
       model,
       latencyMs: Date.now() - startedAt,
-      errorCode: isMethodError ? 'method_not_allowed' : `http_${status}`,
-      errorCategory,
+      errorCode: classified.errorCode,
+      errorCategory: classified.errorCategory,
       endpoint,
       method: 'POST',
       protocol: 'interactions_rest',
-      message,
+      message: classified.message,
     });
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 });
 

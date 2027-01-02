@@ -737,8 +737,17 @@ export function MemoAiPage() {
                     MemoStore Affiliate لمساعدتك في التحليل والتسويق واتخاذ القرارات بالعامية المصرية أو الفصحى أو الإنجليزية.
                   </p>
                   {ctx && !ctx.serviceConfigured && (
-                    <div className="max-w-lg mx-auto p-3.5 rounded-xl bg-[#FEF6E7] border border-[#F59E0B]/35 text-xs font-semibold text-[#B45309]">
-                      تنبيه للإدارة: مفتاح Gemini API غير مهيأ بعد في إعدادات الخادم (Secrets). لن تعمل الردود حتى تتم إضافته.
+                    <div className="max-w-lg mx-auto p-3.5 rounded-xl bg-[#FEF6E7] border border-[#F59E0B]/35 text-xs font-semibold text-[#B45309] space-y-2">
+                      <p>
+                        تنبيه للإدارة: مفتاح <span dir="ltr" className="font-mono font-bold">GEMINI_API_KEY</span> غير مهيأ بعد في متغيرات البيئة على الخادم (Vercel Environment Variables / Secrets). لن تعمل الردود حتى تتم إضافته وإعادة النشر.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={loadContextAndConversations}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-[#F59E0B]/40 text-[#92400E] hover:bg-[#FEF3C7] cursor-pointer"
+                      >
+                        إعادة فحص الحالة
+                      </button>
                     </div>
                   )}
                 </div>

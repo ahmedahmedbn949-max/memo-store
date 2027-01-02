@@ -27,10 +27,12 @@ import {
   adminSetUserSubscription,
   adminTestGeminiConnection,
   DEFAULT_MEMO_AI_CONFIG,
+  fetchGeminiServerHealth,
   MEMO_AI_MODELS,
   PLAN_LABELS_AR,
   ROLE_LABELS_AR,
   type GeminiDiagnosticResult,
+  type GeminiServerHealthStatus,
   type MemoAiConfig,
   type MemoAiModel,
   type MemoAiPlanId,
@@ -127,9 +129,10 @@ function AdminMemoAiSectionInner() {
   const [assignNote, setAssignNote] = useState('');
   const [assigning, setAssigning] = useState(false);
 
-  // Live Gemini diagnostic & Paymob status
+  // Live Gemini diagnostic, server key status & Paymob status
   const [diagBusy, setDiagBusy] = useState(false);
   const [diagResult, setDiagResult] = useState<GeminiDiagnosticResult | null>(null);
+  const [serverHealth, setServerHealth] = useState<GeminiServerHealthStatus | null>(null);
   const [paymobInfo, setPaymobInfo] = useState<PaymobAdminOverview | null>(null);
   const activeLoadIdRef = useRef(0);
 
@@ -140,13 +143,18 @@ function AdminMemoAiSectionInner() {
     setLoadError(null);
     setPaymobError(null);
 
-    const [cfgRes, overviewRes, paymobRes] = await Promise.allSettled([
+    const [cfgRes, overviewRes, paymobRes, healthRes] = await Promise.allSettled([
       adminLoadMemoAiConfigWithMeta(),
       adminLoadMemoAiOverview(),
       adminFetchPaymobOverview(user),
+      fetchGeminiServerHealth(),
     ]);
 
     if (reqId !== activeLoadIdRef.current) return;
+
+    if (healthRes.status === 'fulfilled') {
+      setServerHealth(healthRes.value);
+    }
 
     const errors: string[] = [];
 
@@ -199,14 +207,18 @@ function AdminMemoAiSectionInner() {
     if (!user || !isAdmin) return;
     setDiagBusy(true);
     try {
-      const result = await adminTestGeminiConnection(user, config.model);
+      const [health, result] = await Promise.all([
+        fetchGeminiServerHealth(),
+        adminTestGeminiConnection(user, config.model),
+      ]);
+      setServerHealth(health);
       setDiagResult(result);
       showToast(result.message, result.ok ? 'success' : 'error');
     } catch (err) {
       console.error('[AdminMemoAi] Gemini diagnostic exception:', {
         message: err instanceof Error ? err.message : String(err),
       });
-      setDiagResult({ ok: false, message: 'تعذر تنفيذ اختبار الاتصال بالخادم.' });
+      setDiagResult({ ok: false, errorCode: 'connection_failed', errorCategory: 'connection', message: 'تعذر تنفيذ اختبار الاتصال بالخادم.' });
       showToast('تعذر تنفيذ اختبار الاتصال بالخادم', 'error');
     } finally {
       setDiagBusy(false);
@@ -531,23 +543,49 @@ function AdminMemoAiSectionInner() {
           </div>
         </div>
 
-        {/* Gemini API Diagnostic (Interactions REST over HTTPS — NOT WebSocket Live API; zero quota deduction) */}
-        <div className="pt-4 border-t border-[#E7EAF3] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="text-xs text-[#55607A]">
-            <p className="font-bold text-[#20254A]">اختبار اتصال Gemini API (Interactions REST — بدون خصم من الحصص)</p>
-            <p className="mt-0.5">
-              يرسل طلباً فعلياً عبر <span dir="ltr" className="font-mono font-semibold">POST /api/memo-ai/admin/test-connection</span> إلى خادم Express للتحقق من النموذج ({config.model}). المنصة تستخدم <span dir="ltr" className="font-mono">Interactions API (HTTPS)</span> وليس <span dir="ltr" className="font-mono">WebSocket Live API</span>.
-            </p>
+        {/* Gemini API Connection Status & Live Diagnostic (Interactions REST over HTTPS; zero quota deduction) */}
+        <div className="pt-4 border-t border-[#E7EAF3] space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="text-xs text-[#55607A] space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="font-bold text-[#20254A]">حالة اتصال Gemini API (Interactions REST — بدون خصم من الحصص)</p>
+                {serverHealth && (
+                  <span
+                    className={`inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-lg border ${
+                      !serverHealth.ok
+                        ? 'bg-[#FDECEC] border-[#E5484D]/30 text-[#B42318]'
+                        : serverHealth.geminiConfigured
+                        ? 'bg-[#E8F7F0] border-[#16A36A]/30 text-[#127A50]'
+                        : 'bg-[#FEF6E7] border-[#F59E0B]/35 text-[#B45309]'
+                    }`}
+                  >
+                    {!serverHealth.ok
+                      ? 'تعذر الوصول للخادم'
+                      : serverHealth.geminiConfigured
+                      ? 'GEMINI_API_KEY مهيأ على الخادم'
+                      : 'GEMINI_API_KEY غير مهيأ على الخادم'}
+                  </span>
+                )}
+              </div>
+              <p>
+                يرسل طلباً فعلياً عبر <span dir="ltr" className="font-mono font-semibold">POST /api/memo-ai/admin/test-connection</span> إلى الخادم للتحقق من النموذج ({config.model}) دون إظهار المفتاح في المتصفح.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={diagBusy}
+              onClick={handleTestGemini}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl border border-[#3346D3]/30 bg-[#EEF0FD] text-[#3346D3] hover:bg-[#E1E5FC] cursor-pointer disabled:opacity-60 whitespace-nowrap"
+            >
+              {diagResult ? <RefreshCw className={`w-4 h-4 ${diagBusy ? 'animate-spin' : ''}`} /> : <Zap className="w-4 h-4" />}
+              <span>{diagBusy ? 'جارٍ الاختبار...' : diagResult ? 'إعادة الاختبار' : 'اختبار الاتصال الآن'}</span>
+            </button>
           </div>
-          <button
-            type="button"
-            disabled={diagBusy}
-            onClick={handleTestGemini}
-            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl border border-[#3346D3]/30 bg-[#EEF0FD] text-[#3346D3] hover:bg-[#E1E5FC] cursor-pointer disabled:opacity-60 whitespace-nowrap"
-          >
-            <Zap className="w-4 h-4" />
-            <span>{diagBusy ? 'جارٍ الاختبار...' : 'اختبار الاتصال الآن'}</span>
-          </button>
+          {serverHealth && serverHealth.ok && !serverHealth.geminiConfigured && !diagResult && (
+            <div className="p-3 rounded-xl bg-[#FEF6E7] border border-[#F59E0B]/35 text-xs text-[#92400E]">
+              مفتاح <span dir="ltr" className="font-mono font-bold">GEMINI_API_KEY</span> غير مضبوط في متغيرات البيئة على الخادم. أضفه من لوحة Vercel (<span dir="ltr" className="font-mono">Settings → Environment Variables</span>) ثم أعد النشر، وبعدها اضغط <strong>اختبار الاتصال الآن</strong>.
+            </div>
+          )}
         </div>
 
         {diagResult && (
@@ -564,12 +602,20 @@ function AdminMemoAiSectionInner() {
                 <span className="font-bold">
                   {diagResult.ok
                     ? 'نجاح الاتصال'
+                    : diagResult.errorCode === 'api_key_missing'
+                    ? 'المفتاح غير موجود'
+                    : diagResult.errorCode === 'api_key_invalid'
+                    ? 'المفتاح غير صالح'
+                    : diagResult.errorCode === 'quota_exceeded'
+                    ? 'تجاوز الحصة (HTTP 429)'
+                    : diagResult.errorCode === 'timeout'
+                    ? 'انتهت مهلة الاتصال'
                     : diagResult.errorCategory === 'method_not_allowed'
                     ? 'خطأ HTTP Method (405)'
                     : diagResult.errorCategory === 'auth'
                     ? 'خطأ مصادقة وصلاحيات'
                     : diagResult.errorCategory === 'connection'
-                    ? 'خطأ اتصال بالخادم'
+                    ? 'فشل الاتصال بالخادم'
                     : diagResult.errorCategory === 'provider'
                     ? 'خطأ مزود Gemini'
                     : 'فشل اختبار الاتصال'}
